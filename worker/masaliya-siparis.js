@@ -585,7 +585,7 @@ async function workflow(o, t, origin, env, view, note) {
       ${r ? `<label class="link">M\u00fc\u015fterinin \u00f6nizleme linki (WhatsApp\u2019tan da g\u00f6nderebilirsiniz)<input readonly value="${link}" onclick="this.select()"></label>` : ''}
       ${r ? (o.ships
         ? go('baski', 'Bask\u0131ya g\u00f6nder \u2192', approved ? '' : ` onsubmit="return confirm('M\u00fc\u015fteri \u00f6nizlemeyi hen\u00fcz onaylamad\u0131. Yine de bask\u0131ya g\u00f6nderilsin mi?')"`)
-        : go('teslim', 'Dijital kitab\u0131 g\u00f6nderdim \u2192', approved ? '' : ` onsubmit="return confirm('M\u00fc\u015fteri \u00f6nizlemeyi hen\u00fcz onaylamad\u0131. Yine de g\u00f6nderildi olarak i\u015faretlensin mi?')"`)) : ''}`;
+        : go('teslim', 'Dijital kitab\u0131 m\u00fc\u015fteriye g\u00f6nder \u2192', approved ? '' : ` onsubmit="return confirm('M\u00fc\u015fteri \u00f6nizlemeyi hen\u00fcz onaylamad\u0131. Yine de dijital kitap g\u00f6nderilsin mi?')"`) + `<small>${Object.values(o.previews || {}).flat().some(f => f.type === 'pdf') ? 'M\u00fc\u015fteriye masaliya.com adresinden e-posta gider: y\u00fckledi\u011finiz PDF ekte ve indirme ba\u011flant\u0131s\u0131 olarak.' : 'Y\u00fcklenen PDF yok: e-postada dosya olmaz. \u00d6nce kitab\u0131n PDF\u2019ini y\u00fckleyin.'}</small>`) : ''}`;
   } else if (view === 'baski') {
     body = cur === 'baski' || ci > steps.indexOf('baski')
       ? `<p class="lead">Bask\u0131da${h.baski ? ` \u00b7 ${date(h.baski)}` : ''}. Kitap matbaadan \u00e7\u0131k\u0131nca kargoya verin.</p><a class="next" href="${href('kargo')}">Kargoya ver \u2192</a>`
@@ -701,7 +701,7 @@ async function setStage(id, req, url, env) {
   o.stage = stage;
   if (changed) o.history = { ...(o.history || {}), [stage]: new Date().toISOString() };
   await saveOrder(env, o);
-  if (changed) await mailCustomer(env, o, stage);
+  if (changed) await mailCustomer(env, o, stage, url.origin);
   return Response.redirect(`${url.origin}/admin/${id}?t=${t}&adim=${stage}${changed ? '' : '&not=' + encodeURIComponent('Kaydedildi.')}`, 303);
 }
 
@@ -756,18 +756,44 @@ async function mailOwnerNote(env, subject, body) {
 
 /* ---------- e-mails to the customer: only once our own domain is verified in Resend and
    MAIL_FROM (e.g. "Masaliya <siparis@masaliya.com>") is set; until then nothing is sent ---------- */
-async function mailCustomer(env, o, stage) {
+async function mailCustomer(env, o, stage, origin) {
   if (!env.RESEND_API_KEY || !env.MAIL_FROM || !o.contact.email) return;
   const site = env.SITE_URL || 'https://masaliya.com';
-  const { subject, html } = await customerMail(env, o, stage, site);
-  const res = await fetch('https://api.resend.com/emails', {
+  // a digital book (01.12, her \u00abit has to go out from Masaliya\u00bb): its PDF goes with the delivery mail as an attachment
+  // that Resend fetches itself from the preview link (no base64 work in the worker), and as a download link in the text
+  const dl = stage === 'teslim' && !o.ships && origin ? await digitalFiles(env, o, origin) : null;
+  const { subject, html } = await customerMail(env, o, stage, site, dl);
+  const send = attachments => fetch('https://api.resend.com/emails', {
     method: 'POST', headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ from: env.MAIL_FROM, to: [o.contact.email], reply_to: env.OWNER_EMAIL || undefined, subject, html })
+    body: JSON.stringify({ from: env.MAIL_FROM, to: [o.contact.email], reply_to: env.OWNER_EMAIL || undefined, subject, html, ...(attachments ? { attachments } : {}) })
   });
+  const attach = dl && dl.attach ? dl.files.map(f => ({ path: f.url, filename: f.filename })) : null;
+  let res = await send(attach);
+  if (!res.ok && attach) {
+    // the attachment could not be fetched: the mail still goes, with the download link only
+    const why = await res.text();
+    console.log('customer mail with attachment failed', res.status, why);
+    res = await send(null);
+    await mailOwnerNote(env, `${o.id} \u00b7 PDF e-postaya eklenemedi`, `<p>M\u00fc\u015fteriye dijital kitap e-postas\u0131 ${res.ok ? 'gitti, ama PDF ek olarak eklenemedi: e-postada yaln\u0131zca indirme ba\u011flant\u0131s\u0131 var' : 'g\u00f6nderilemedi'}.</p><p><small>${esc(why).slice(0, 300)}</small></p>`);
+  }
   if (!res.ok) console.log('customer mail failed', res.status, await res.text());
 }
+// the PDFs of a digital order (every book and part), with a download link the customer can open (the same one as on the preview page)
+const MAX_ATTACH = 20 * 1024 * 1024;   // Resend takes up to 40 MB per mail after encoding; Gmail takes 25 MB
+async function digitalFiles(env, o, origin) {
+  const k = await ctoken(env, o.id), files = [];
+  for (const it of o.items) for (const part of partsOf(it)) for (const f of partFiles(o, it, part)) {
+    if (f.type !== 'pdf') continue;
+    const head = await env.PHOTOS.head(`orders/${o.id}/onizleme/${f.file}`);
+    if (!head) continue;
+    const base = /\.pdf$/i.test(f.name) ? f.name : `${it.title} ${PART_LABELS[part]}.pdf`;
+    files.push({ url: `${origin}/api/onizleme/${o.id}/${f.file}?k=${k}`, filename: base.replace(/[\\/:*?"<>|]+/g, ' ').trim(), label: `${it.title}${part === 'kitap' ? '' : ' \u00b7 ' + PART_LABELS[part]}`, size: head.size });
+  }
+  if (!files.length) return null;
+  return { files, attach: files.reduce((s, f) => s + f.size, 0) <= MAX_ATTACH };
+}
 // the customer e-mail in the site's look (17.11): tables and inline styles only, as mail programs want them
-async function customerMail(env, o, stage, site) {
+async function customerMail(env, o, stage, site, dl) {
   const link = `${site}/siparis.html?siparis=${o.id}&k=${await ctoken(env, o.id)}`, c = o.cargo || {}, paid = paidSum(o);
   const SERIF = "Georgia,'Times New Roman',serif", SANS = 'Arial,Helvetica,sans-serif';
   const P = t => `<p style="margin:0 0 14px;font:15px/1.65 ${SANS};color:#4a3a33">${t}</p>`;
@@ -789,7 +815,14 @@ async function customerMail(env, o, stage, site) {
       body: P('Onay\u0131n\u0131z i\u00e7in te\u015fekk\u00fcrler. Kitab\u0131n\u0131z bask\u0131da; 5 i\u015f g\u00fcn\u00fc i\u00e7inde kargoya verilecek.'), cta: 'Sipari\u015finizi takip edin' },
     kargo: { s: 'Kitab\u0131n\u0131z kargoda', t: 'Kitab\u0131n\u0131z yola \u00e7\u0131kt\u0131', pre: `${c.firm || 'Kargo'} \u00b7 takip numaras\u0131 ${c.no || ''}`,
       body: P('Masal\u0131n\u0131z kargoya verildi, yak\u0131nda kap\u0131n\u0131zda.') + box(`<div style="padding:12px 0;font:15px/1.5 ${SANS};color:#4a3a33">${esc(c.firm)}<br><span style="color:#8a7468">Takip numaras\u0131:</span> <b style="font:600 18px/1.3 ${SERIF};color:#6b1d2a;letter-spacing:.04em">${esc(c.no)}</b></div>`), cta: 'Sipari\u015finizi takip edin' },
-    teslim: { s: 'Masal\u0131n\u0131z size ula\u015ft\u0131', t: 'Masal\u0131n\u0131z size ula\u015ft\u0131', pre: '\u0130yi okumalar!',
+    teslim: dl ? { s: 'Dijital kitab\u0131n\u0131z haz\u0131r', t: 'Masal\u0131n\u0131z size ula\u015ft\u0131', pre: dl.attach ? 'Kitab\u0131n\u0131z\u0131n PDF dosyas\u0131 bu e-postan\u0131n ekinde.' : 'Kitab\u0131n\u0131z\u0131 bu e-postadaki ba\u011flant\u0131dan indirebilirsiniz.',
+      body: P(dl.attach ? `Dijital kitab\u0131n\u0131z haz\u0131r! PDF ${dl.files.length > 1 ? 'dosyalar\u0131' : 'dosyas\u0131'} bu e-postan\u0131n ekinde.` : 'Dijital kitab\u0131n\u0131z haz\u0131r! A\u015fa\u011f\u0131daki ba\u011flant\u0131dan indirebilirsiniz.')
+        + (dl.files.length > 1 ? box(dl.files.map(f => `<div style="padding:10px 0;font:15px/1.4 ${SANS};color:#4a3a33">${esc(f.label)} <a href="${f.url}" style="float:right;color:#6b1d2a;font-weight:600">\u0130ndir</a></div>`).join('')) : '')
+        + P('Telefonda, tablette ya da bilgisayarda a\u00e7abilirsiniz. Dilerseniz evde ya da bir fotokopi merkezinde renkli olarak yazd\u0131rabilirsiniz.')
+        + P(`Dosyay\u0131 telefonunuza ya da bilgisayar\u0131n\u0131za kaydetmenizi \u00f6neririz: indirme ba\u011flant\u0131s\u0131 ${PHOTO_DAYS} g\u00fcn a\u00e7\u0131k kal\u0131r, sonra foto\u011fraflar\u0131n\u0131zla birlikte sistemlerimizden silinir.`)
+        + P('Kitab\u0131 payla\u015fmak isterseniz Instagram\u2019da @masaliyatr hesab\u0131m\u0131z\u0131 etiketlemeniz bizi \u00e7ok mutlu eder. \u0130yi okumalar!'),
+      cta: dl.files.length > 1 ? 'Sipari\u015finizi g\u00f6r\u00fcn' : 'Kitab\u0131n\u0131z\u0131 indirin', href: dl.files.length > 1 ? '' : dl.files[0].url } :
+    { s: 'Masal\u0131n\u0131z size ula\u015ft\u0131', t: 'Masal\u0131n\u0131z size ula\u015ft\u0131', pre: '\u0130yi okumalar!',
       body: P(o.ships ? 'Kitab\u0131n\u0131z teslim edildi. \u0130yi okumalar! Masal\u0131n\u0131z\u0131 okurken \u00e7ekti\u011finiz bir foto\u011fraf\u0131 bizimle payla\u015f\u0131rsan\u0131z \u00e7ok seviniriz.' : 'Dijital kitab\u0131n\u0131z e-postan\u0131za g\u00f6nderildi. \u0130yi okumalar!'), cta: 'Sipari\u015finizi g\u00f6r\u00fcn' },
     iptal: { s: 'Sipari\u015finiz iptal edildi', t: 'Sipari\u015finiz iptal edildi', pre: 'Sipari\u015finiz iptal edildi.',
       body: P('Sipari\u015finiz iptal edildi.') + refund, cta: 'Sipari\u015finizi g\u00f6r\u00fcn' }
@@ -798,7 +831,7 @@ async function customerMail(env, o, stage, site) {
   const steps = stagesFor(o), cur = steps.indexOf(stage), NAMES = { tasarim: 'Tasar\u0131m', onizleme: '\u00d6nizleme', baski: 'Bask\u0131', kargo: 'Kargo', teslim: 'Teslim' };
   const track = cur < 0 ? '' : `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:4px 0 22px"><tr>${steps.map((k, i) => `<td align="center" valign="top" width="${Math.floor(100 / steps.length)}%" style="font:11px/1.3 ${SANS};color:${i <= cur ? '#6b1d2a' : '#b8a596'}"><div style="width:26px;height:26px;margin:0 auto 6px;border-radius:13px;background:${i < cur ? '#6b1d2a' : i === cur ? '#c99a52' : '#efe3d0'};color:${i <= cur ? '#fff8ec' : '#b8a596'};font:600 12px/26px ${SANS};text-align:center">${i < cur ? '\u2713' : i + 1}</div>${NAMES[k]}</td>`).join('')}</tr></table>`;
   const first = o.contact.name ? esc(o.contact.name.split(' ')[0]) : '';
-  const button = `<table role="presentation" cellspacing="0" cellpadding="0" align="center" style="margin:8px auto 20px"><tr><td style="border-radius:8px;background:#6b1d2a"><a href="${link}" style="display:inline-block;padding:14px 30px;font:600 15px/1 ${SANS};color:#f6e2b5;text-decoration:none;letter-spacing:.03em;border-radius:8px">${M.cta}</a></td></tr></table>`;
+  const button = `<table role="presentation" cellspacing="0" cellpadding="0" align="center" style="margin:8px auto 20px"><tr><td style="border-radius:8px;background:#6b1d2a"><a href="${M.href || link}" style="display:inline-block;padding:14px 30px;font:600 15px/1 ${SANS};color:#f6e2b5;text-decoration:none;letter-spacing:.03em;border-radius:8px">${M.cta}</a></td></tr></table>`;
   const html = `<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${M.s}</title></head>
 <body style="margin:0;padding:0;background:#f3e9da">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#f3e9da">${esc(M.pre)}</div>
