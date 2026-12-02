@@ -534,7 +534,7 @@ async function adminOrder(id, itemId, photo, url, env) {
     if (!o.items.some(it => it.id === itemId)) return new Response('Foto\u011fraf bulunamad\u0131', { status: 404 });
     const obj = await env.PHOTOS.get(`items/${itemId}/${photo}.jpg`);
     if (!obj) return new Response('Foto\u011fraf bulunamad\u0131', { status: 404 });
-    return new Response(obj.body, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, no-store', 'content-disposition': `inline; filename="${id}-${itemId}-${photo}.jpg"` } });
+    return new Response(obj.body, { headers: { 'content-type': (obj.httpMetadata && obj.httpMetadata.contentType) || 'image/jpeg', 'cache-control': 'private, no-store', 'content-disposition': `inline; filename="${id}-${itemId}-${photo}.jpg"` } });
   }
   const note = url.searchParams.get('not'), sent = +url.searchParams.get('gonderildi') || 0;
   const modal = sent ? `<div class="modal" id="sent" role="dialog" aria-modal="true" aria-labelledby="sent-t"><div class="box">
@@ -561,6 +561,7 @@ async function workflow(o, t, origin, env, view, note) {
   let body = '';
   if (view === 'tasarim') {
     body = `<p class="lead">M\u00fc\u015fterinin g\u00f6nderdikleri a\u015fa\u011f\u0131da: kahraman\u0131n ad\u0131, \u201cKahraman hakk\u0131nda\u201d notu, foto\u011fraflar ve varsa 2. ve 3. kahraman. Resimleri haz\u0131rlad\u0131\u011f\u0131n\u0131zda \u00f6nizlemeye ge\u00e7in.</p>
+      ${zipButton(o)}
       <a class="next" href="${href('onizleme')}">\u00d6nizlemeyi haz\u0131rla \u2192</a>`;
   } else if (view === 'onizleme') {
     const link = `${env.SITE_URL || 'https://masaliya.com'}/siparis.html?siparis=${o.id}&k=${await ctoken(env, o.id)}`;
@@ -727,7 +728,7 @@ function orderHtml(o, origin, t) {
       <tr><th>\u0130leti\u015fim</th><td>${esc(o.contact.name || '')} ${esc(o.contact.phone)} \u00b7 ${esc(o.contact.email)}</td></tr>
       ${o.cargo && o.cargo.no ? `<tr><th>Kargo</th><td>${esc(o.cargo.firm)} \u00b7 ${esc(o.cargo.no)}</td></tr>` : ''}
       <tr><th>Adres</th><td>${a ? esc([a.name, a.line1, a.line2, `${a.postal_code || ''} ${a.city || ''}`, a.state, a.country].filter(Boolean).join(', ')) : (o.ships ? '\u2014' : 'Dijital, kargo yok')}</td></tr>
-    </table>${items}`;
+    </table>${zipButton(o) ? `<p>${zipButton(o)}</p>` : ''}${items}${zipScript(o, origin, t)}`;
 }
 
 async function mailOwner(env, o, origin) {
@@ -924,6 +925,74 @@ async function validSignature(body, header, secret) {
   return sigs.some(s => s === mac);
 }
 
+/* all the photos the customer sent, in one ZIP with one click (01.12, her request: all the photos at once, in the best quality there is).
+   The browser fetches the photos the page already links to and packs them, so the worker does no work on the files;
+   inside the ZIP they are byte for byte what was uploaded, named after the hero: Umay-1.jpg, Kartopu-1.jpg \u2026 */
+function photoList(o, t) {   // links on the page's own address, so the browser may read them
+  const seen = new Set(), clean = s => String(s || '').replace(/[\/\\:*?"<>|\u0000-\u001f]/g, '').trim() || 'foto';
+  const uniq = base => { let n = base, i = 2; while (seen.has(n)) n = `${base} (${i++})`; seen.add(n); return n; };
+  return o.items.flatMap((it, k) => {
+    const pre = o.items.length > 1 ? `${k + 1}. kitap - ` : '';
+    return [[it.hero, ''], ...(it.extras || []).map((x, j) => [x.name, `ek${j + 1}-`])].flatMap(([who, ek]) =>
+      [1, 2, 3].map(n => ({ u: `/admin/${o.id}/${it.id}/${ek}foto-${n}.jpg?t=${t}`, n: uniq(`${pre}${clean(who)}-${n}`) })));
+  });
+}
+const photoCount = o => o.items.reduce((s, it) => s + 3 * (1 + (it.extras || []).length), 0);
+const zipButton = o => o.photosDeleted || !o.items ? '' : `<button type="button" class="zipdl" data-zip>\u2193 T\u00fcm foto\u011fraflar\u0131 indir \u00b7 ${photoCount(o)} foto\u011fraf (ZIP)</button>`;
+function zipScript(o, origin, t) {
+  if (!zipButton(o)) return '';
+  const data = JSON.stringify({ zip: `${o.id}-fotograflar.zip`, files: photoList(o, t) }).replace(/</g, '\\u003c');
+  return `<script type="application/json" id="zip-data">${data}</script><script>${ZIP_JS}</script>`;
+}
+// a plain ZIP (stored, no compression: photos do not get smaller), names in UTF-8
+const ZIP_JS = `(function () {
+  var D = JSON.parse(document.getElementById('zip-data').textContent), T = new Uint32Array(256);
+  for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; T[n] = c >>> 0; }
+  function crc(b) { var c = -1; for (var i = 0; i < b.length; i++) c = T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; }
+  function put(v, a) { a.forEach(function (x) { if (x[2] === 4) v.setUint32(x[0], x[1], true); else v.setUint16(x[0], x[1], true); }); return v; }
+  function zip(files) {
+    var parts = [], dir = [], off = 0, d = new Date(), enc = new TextEncoder();
+    var tm = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), dt = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    files.forEach(function (f) {
+      var nm = enc.encode(f.name), sum = crc(f.data), size = f.data.length;
+      parts.push(put(new DataView(new ArrayBuffer(30)), [[0, 0x04034b50, 4], [4, 20], [6, 0x800], [8, 0], [10, tm], [12, dt], [14, sum, 4], [18, size, 4], [22, size, 4], [26, nm.length], [28, 0]]), nm, f.data);
+      dir.push(put(new DataView(new ArrayBuffer(46)), [[0, 0x02014b50, 4], [4, 20], [6, 20], [8, 0x800], [10, 0], [12, tm], [14, dt], [16, sum, 4], [20, size, 4], [24, size, 4], [28, nm.length], [30, 0], [32, 0], [34, 0], [36, 0], [38, 0, 4], [42, off, 4]]), nm);
+      off += 30 + nm.length + size;
+    });
+    var dirSize = dir.reduce(function (s, x) { return s + x.byteLength; }, 0);
+    dir.push(put(new DataView(new ArrayBuffer(22)), [[0, 0x06054b50, 4], [4, 0], [6, 0], [8, files.length], [10, files.length], [12, dirSize, 4], [16, off, 4], [20, 0]]));
+    return new Blob(parts.concat(dir), { type: 'application/zip' });
+  }
+  window.masaliyaZip = zip;
+  var EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif' };
+  var buttons = document.querySelectorAll('[data-zip]');
+  buttons.forEach(function (b) { b.dataset.label = b.textContent; });
+  buttons.forEach(function (b) {
+    b.addEventListener('click', async function () {
+      var done = 0, missing = [];
+      buttons.forEach(function (x) { x.disabled = true; x.textContent = '\u0130ndiriliyor\u2026 0 / ' + D.files.length; });
+      var files = await Promise.all(D.files.map(async function (f) {
+        try {
+          var r = await fetch(f.u, { cache: 'no-store' });
+          if (!r.ok) throw new Error(r.status);
+          var data = new Uint8Array(await r.arrayBuffer()), type = (r.headers.get('content-type') || '').split(';')[0].trim();
+          done++; buttons.forEach(function (x) { x.textContent = '\u0130ndiriliyor\u2026 ' + done + ' / ' + D.files.length; });
+          return { name: f.n + '.' + (EXT[type] || 'jpg'), data: data };
+        } catch (err) { missing.push(f.n); return null; }
+      }));
+      files = files.filter(Boolean);
+      if (files.length) {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(zip(files)); a.download = D.zip;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000);
+      }
+      buttons.forEach(function (x) { x.disabled = false; x.textContent = x.dataset.label; });
+      if (missing.length) alert((files.length ? '\u015eu foto\u011fraflar indirilemedi: ' + missing.join(', ') : 'Foto\u011fraflar indirilemedi') + '. Sayfay\u0131 yenileyip tekrar deneyin.');
+    });
+  });
+})();`;
+
 async function hmac(secret, text) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text));
@@ -954,7 +1023,7 @@ function cors(env, res) {
 const esc = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const date = iso => new Date(iso).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 const page = (title, body) => new Response(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} \u00b7 Masaliya</title>
-<style>body{font:15px/1.5 system-ui,sans-serif;margin:0;padding:24px 16px;background:#faf6f0;color:#2a1a16}h1{font-size:22px}h2{font-size:18px;margin:28px 0 8px;color:#7a2434}table{border-collapse:collapse;width:100%;max-width:1100px;background:#fff}th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid #eadfd3}th{font-weight:600;color:#7a2434;width:130px}small{color:#7a6a60}tr.odeme-bekleniyor{opacity:.55}.photos{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}.photos img{height:240px;border:1px solid #eadfd3}a{color:#7a2434}.stage{max-width:1100px;background:#fff;border:2px solid #7a2434;border-radius:8px;padding:14px 16px;margin-bottom:20px;display:grid;gap:12px}.stage p{margin:0}.steps{display:flex;flex-wrap:wrap;gap:8px}.steps button{font:inherit;padding:10px 14px;border:1px solid #7a2434;background:#fff;color:#7a2434;border-radius:6px;cursor:pointer}.steps button.cur{background:#7a2434;color:#fff;cursor:default}.stage label{display:grid;gap:4px;font-size:13px;color:#7a6a60}.stage input{font:inherit;padding:8px 10px;border:1px solid #d9cbbd;border-radius:6px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.note{color:#b0412e}.pv-book{display:grid;gap:8px;padding:10px 0;border-top:1px solid #eadfd3}.pv-part{display:grid;gap:6px;padding-left:12px;border-left:3px solid #eadfd3}.pv-part i{font-style:normal;font-weight:600;color:#7a2434}.pv-files{display:flex;flex-wrap:wrap;gap:8px}.pv-files img{height:120px;border:1px solid #eadfd3}.pv-files .pdf{padding:10px;border:1px solid #eadfd3;border-radius:6px}.upload{font:inherit;padding:12px 16px;background:#7a2434;color:#fff;border:0;border-radius:6px;cursor:pointer;justify-self:start}.revs{margin:0;padding-left:18px;display:grid;gap:8px}
+<style>body{font:15px/1.5 system-ui,sans-serif;margin:0;padding:24px 16px;background:#faf6f0;color:#2a1a16}h1{font-size:22px}h2{font-size:18px;margin:28px 0 8px;color:#7a2434}table{border-collapse:collapse;width:100%;max-width:1100px;background:#fff}th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid #eadfd3}th{font-weight:600;color:#7a2434;width:130px}small{color:#7a6a60}tr.odeme-bekleniyor{opacity:.55}.photos{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}.photos img{height:240px;border:1px solid #eadfd3}a{color:#7a2434}.stage{max-width:1100px;background:#fff;border:2px solid #7a2434;border-radius:8px;padding:14px 16px;margin-bottom:20px;display:grid;gap:12px}.stage p{margin:0}.steps{display:flex;flex-wrap:wrap;gap:8px}.steps button{font:inherit;padding:10px 14px;border:1px solid #7a2434;background:#fff;color:#7a2434;border-radius:6px;cursor:pointer}.steps button.cur{background:#7a2434;color:#fff;cursor:default}.stage label{display:grid;gap:4px;font-size:13px;color:#7a6a60}.stage input{font:inherit;padding:8px 10px;border:1px solid #d9cbbd;border-radius:6px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.note{color:#b0412e}.pv-book{display:grid;gap:8px;padding:10px 0;border-top:1px solid #eadfd3}.pv-part{display:grid;gap:6px;padding-left:12px;border-left:3px solid #eadfd3}.pv-part i{font-style:normal;font-weight:600;color:#7a2434}.pv-files{display:flex;flex-wrap:wrap;gap:8px}.pv-files img{height:120px;border:1px solid #eadfd3}.pv-files .pdf{padding:10px;border:1px solid #eadfd3;border-radius:6px}.zipdl{justify-self:start;font:inherit;font-weight:600;padding:10px 14px;border:1px solid #7a2434;background:#fff;color:#7a2434;border-radius:6px;cursor:pointer}.zipdl:hover{background:#f6ece4}.zipdl:disabled{opacity:.65;cursor:wait}.upload{font:inherit;padding:12px 16px;background:#7a2434;color:#fff;border:0;border-radius:6px;cursor:pointer;justify-self:start}.revs{margin:0;padding-left:18px;display:grid;gap:8px}
 .top{max-width:1100px;display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}.top form{display:flex;align-items:center;gap:8px}.top small.left{margin:0}.work{max-width:1100px;margin-bottom:22px}.modal{position:fixed;inset:0;background:rgba(30,10,14,.55);display:grid;place-items:center;z-index:10;padding:16px}.modal .box{background:#fff;border-radius:12px;padding:26px 24px;max-width:420px;width:100%;text-align:center;display:grid;gap:12px;box-shadow:0 30px 60px rgba(0,0,0,.35)}.modal .tick{width:56px;height:56px;margin:0 auto;border-radius:50%;background:#e3f2e5;color:#2e7d32;display:grid;place-items:center;font-size:28px;font-weight:700}.modal h2{margin:0;color:#2e7d32}.modal p{margin:0;color:#5a4a42}.modal .acts{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:6px}.modal .acts button,.modal .acts a{font:inherit;font-weight:600;padding:11px 16px;border-radius:6px;cursor:pointer;text-decoration:none}.modal .acts button{background:#fff;border:1px solid #7a2434;color:#7a2434}.modal .acts a{background:#7a2434;color:#fff;border:1px solid #7a2434}.flow{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.flow a{flex:1;min-width:110px;display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid #d9cbbd;border-radius:8px;background:#fff;color:#7a6a60;text-decoration:none}.flow a span{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid currentColor;font-size:12px}.flow a.done{color:#2e7d32;border-color:#b9dcbc}.flow a.cur{color:#fff;background:#7a2434;border-color:#7a2434}.flow a.view{box-shadow:0 0 0 3px #e2b56b}
 .panel-in{background:#fff;border:2px solid #7a2434;border-radius:8px;padding:16px;display:grid;gap:14px}.panel-in h2{margin:0;color:#7a2434}.panel-in h2 small{font-weight:400;color:#9a8a80;font-size:14px}.lead{margin:0}
 .next{justify-self:start;display:inline-block;font:inherit;font-weight:600;padding:11px 16px;background:#7a2434;color:#fff;border:0;border-radius:6px;cursor:pointer;text-decoration:none}
