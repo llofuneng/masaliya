@@ -2017,7 +2017,7 @@ const GIFT = { code: 'MASALRTK250', off: 250, until: '2026-12-20T23:59:59+03:00'
       [fab, tag].forEach(el => { el.classList.toggle('gift-abs', !!up); el.style.left = el.style.top = el.style.bottom = ''; });
       if (!up) { const r = fab.getBoundingClientRect(); tag.style.left = (r.right - 13) + 'px'; tag.style.top = (r.top - 9) + 'px'; /* the × at the badge's top-right corner, off the letters */ tag.style.bottom = 'auto'; return; }
       const d = door.getBoundingClientRect(), s = seal.getBoundingClientRect();
-      const cx = Math.min(d.left + d.width / 2, s.left - fab.offsetWidth / 2 - 6) + scrollX, cy = s.top + s.height / 2 + scrollY;   // over the girls' window, clear of the seal
+      const cx = Math.min(d.left + fab.offsetWidth / 2, s.left - fab.offsetWidth / 2 - 6) + scrollX, cy = s.top + s.height / 2 + scrollY;   // flush with the left edge of the girls' window (her «левее» 09.12), clear of the seal
       fab.style.left = (cx - fab.offsetWidth / 2) + 'px'; fab.style.top = (cy - fab.offsetHeight / 2) + 'px';
       tag.style.left = (cx - fab.offsetWidth / 2 - 9) + 'px'; tag.style.top = (cy - fab.offsetHeight / 2 - 9) + 'px';   // the × at the top left (at the right it sat on the letters and the seal)
     };
