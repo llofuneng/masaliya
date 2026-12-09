@@ -57,6 +57,8 @@ export default {
       if (req.method === 'POST' && url.pathname === '/api/item') return cors(env, await addItem(req, env));
       if (req.method === 'POST' && url.pathname === '/api/order') return cors(env, await createOrder(req, env));
       if (req.method === 'POST' && url.pathname === '/api/kod') return cors(env, await checkCode(req, env));
+      if (req.method === 'POST' && url.pathname === '/api/hediye') return cors(env, await giftSignup(req, env));
+      if (req.method === 'GET' && url.pathname === '/api/hediye') return cors(env, json(await ensureGiftCode(env)));
       if (req.method === 'POST' && url.pathname === '/api/stripe') return await stripeEvent(req, env);
       if (req.method === 'GET' && url.pathname === '/api/status') return cors(env, await orderStatus(url, env));
       if (req.method === 'POST' && url.pathname === '/api/onay') return cors(env, await customerReview(req, url, env));
@@ -66,6 +68,7 @@ export default {
       if (req.method === 'GET' && url.pathname === '/admin') return await adminList(url, env, req);
       if (req.method === 'GET' && url.pathname === '/admin/istatistik') return await adminStats(url, env, req);
       if (req.method === 'GET' && url.pathname === '/admin/eposta') return await adminMail(url, env, req);
+      if (req.method === 'GET' && (url.pathname === '/admin/hediye' || url.pathname === '/admin/hediye.csv')) return await adminGift(url, env, req, url.pathname.endsWith('.csv'));
       const m = url.pathname.match(/^\/admin\/(MSL-[A-Z0-9]{6})(?:\/(KTP-[A-Z0-9]{8})\/((?:ek[12]-)?foto-[123])\.jpg)?$/);
       if (req.method === 'GET' && m) {
         const res = await adminOrder(m[1], m[2], m[3], url, env);
@@ -156,7 +159,8 @@ async function findPromo(env, raw, items, total) {
   if (!/^[A-Z0-9_-]{3,40}$/.test(code)) return { error: 'Bu promosyon kodu ge\u00e7ersiz. Kodu Latin harfleri ve rakamlarla yaz\u0131n.' };
   let list;
   try { list = await stripe(env, `promotion_codes?code=${encodeURIComponent(code)}&active=true&limit=1`); } catch (e) { return { error: 'Kod \u015fu anda kontrol edilemedi. L\u00fctfen biraz sonra tekrar deneyin.' }; }
-  const pc = list.data && list.data[0];
+  let pc = list.data && list.data[0];
+  if (!pc && GIFT_CODES.includes(code)) { try { await ensureGiftCode(env); list = await stripe(env, `promotion_codes?code=${encodeURIComponent(code)}&active=true&limit=1`); pc = list.data && list.data[0]; } catch (e) { console.log('gift code', e); } }
   if (!pc) return { error: 'Bu promosyon kodu bulunamad\u0131 ya da art\u0131k ge\u00e7erli de\u011fil.' };
   if (pc.max_redemptions && pc.times_redeemed >= pc.max_redemptions) return { error: 'Bu promosyon kodu daha \u00f6nce kullan\u0131lm\u0131\u015f.' };
   if (pc.expires_at && pc.expires_at * 1000 < Date.now()) return { error: 'Bu promosyon kodunun s\u00fcresi dolmu\u015f.' };
@@ -165,7 +169,7 @@ async function findPromo(env, raw, items, total) {
   if (!cp || cp.valid === false) return { error: 'Bu promosyon kodu art\u0131k ge\u00e7erli de\u011fil.' };
   const single = cp.percent_off === 100;
   if (single && items.length !== 1) return { error: 'Promosyon kodu yaln\u0131zca tek \u00fcr\u00fcnl\u00fck sipari\u015flerde ge\u00e7erli. Sepette bir masal b\u0131rak\u0131n.' };
-  if (!single && items.some(it => it.cover === 'digital')) return { error: 'Promosyon kodu yaln\u0131zca bas\u0131l\u0131 kitaplarda ge\u00e7erli. Dijital kitapta kullan\u0131lamaz.' };   // 25.11, her words: the giveaway codes only for a printed book
+  if (!single && !GIFT_CODES.includes(code) && items.some(it => it.cover === 'digital')) return { error: 'Promosyon kodu yaln\u0131zca bas\u0131l\u0131 kitaplarda ge\u00e7erli. Dijital kitapta kullan\u0131lamaz.' };   // 25.11, her words: the giveaway codes only for a printed book
   const r = pc.restrictions || {};
   if (r.minimum_amount && (!r.minimum_amount_currency || r.minimum_amount_currency === 'try') && total * 100 < r.minimum_amount) return { error: `Bu kod ${(r.minimum_amount / 100).toLocaleString('tr-TR')} TL ve \u00fczeri sipari\u015flerde ge\u00e7erli.` };
   const off = cp.percent_off ? Math.round(total * cp.percent_off) / 100 : cp.amount_off && (!cp.currency || cp.currency === 'try') ? Math.min(total, cp.amount_off / 100) : 0;
@@ -183,6 +187,73 @@ async function checkCode(req, env) {
   const pr = await findPromo(env, b.code, items, total);
   if (pr.error) return json({ error: pr.error }, 400);
   return json({ ok: true, code: pr.code, off: pr.off, total: pr.total, single: pr.single });
+}
+
+/* ---------- the gift on the site (09.12, her idea): one 250 TL code for everyone (MASALRTK250, a multi-use Stripe promotion code
+   she makes herself, until 20 Aral\u0131k). The site sends the e-mail and whether the visitor ticked \u00abKampanya e-postalar\u0131 almak
+   istiyorum\u00bb; one small file per address is kept here. The list: /admin/hediye, and as a file for Excel: /admin/hediye.csv ---------- */
+const GIFT_CODES = ['MASALRTK250'];
+const GIFT = { code: 'MASALRTK250', off: 250, until: '2026-12-20T23:59:59+03:00' };   // valid on every product, the digital book too (her words \u00ab\u043d\u0430 \u043b\u044e\u0431\u0443\u044e \u043f\u0440\u043e\u0434\u0443\u043a\u0446\u0438\u044e\u00bb)
+const giftKey = async email => 'hediye/' + (await hmac('masaliya-hediye', email)).slice(0, 24) + '.json';
+async function giftSignup(req, env) {
+  let b;
+  try { b = await req.json(); } catch (e) { return json({ error: '\u0130stek okunamad\u0131.' }, 400); }
+  const email = String(b.email || '').trim().toLowerCase().slice(0, 120);
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) return json({ error: 'E-posta adresi ge\u00e7ersiz.' }, 400);
+  const key = await giftKey(email), now = new Date().toISOString();
+  const r = (await getJson(env, key)) || { email, first: now, count: 0, ok: false };
+  r.last = now; r.count = (r.count || 0) + 1;
+  // the consent is kept with its time and its words; unticking the box another time does not take it back (a later \u00abstop\u00bb does)
+  if (b.ok === true && !r.ok) { r.ok = true; r.okAt = now; r.okText = 'Kampanya e-postalar\u0131 almak istiyorum.'; }
+  await putJson(env, key, r);
+  try { await ensureGiftCode(env); } catch (e) { console.log('gift code', e); }
+  return json({ ok: true });
+}
+// her words (09.12): \u00ab\u0432 Stripe \u0432\u0441\u0451 \u0441\u0434\u0435\u043b\u0430\u0439 \u0441\u0430\u043c\u043e\u0441\u0442\u043e\u044f\u0442\u0435\u043b\u044c\u043d\u043e\u00bb \u2014 the program makes the coupon (250 TRY, once, until 20 Aral\u0131k 23:59)
+// and the multi-use promotion code MASALRTK250 itself, with the Stripe key it already has; once made, a note in the store
+// spares Stripe further questions. GET /api/hediye makes it (and says what Stripe holds), the signup and the cart too.
+async function ensureGiftCode(env) {
+  const until = Math.floor(Date.parse(GIFT.until) / 1000);
+  if (Date.now() / 1000 > until) return { ready: false, reason: 'Kampanya bitti.' };
+  const mark = await getJson(env, 'sistem/hediye-kod.json').catch(() => null);
+  if (mark && mark.promo) return { ready: true, code: GIFT.code, off: GIFT.off, until: GIFT.until, since: mark.at };
+  const found = await stripe(env, `promotion_codes?code=${GIFT.code}&active=true&limit=1`);
+  let pc = found.data && found.data[0], created = false;
+  if (!pc) {
+    const cp = await stripe(env, 'coupons', new URLSearchParams({ amount_off: String(GIFT.off * 100), currency: 'try', duration: 'once', redeem_by: String(until), name: 'Hediye 250 TL (site, 20 Aral\u0131k)', 'metadata[kaynak]': 'site-hediye' }));
+    try {   // the newer Stripe API names the coupon under \u00abpromotion\u00bb, the older one takes \u00abcoupon\u00bb
+      pc = await stripe(env, 'promotion_codes', new URLSearchParams({ 'promotion[type]': 'coupon', 'promotion[coupon]': cp.id, code: GIFT.code, expires_at: String(until), 'metadata[kaynak]': 'site-hediye' }));
+    } catch (e) {
+      pc = await stripe(env, 'promotion_codes', new URLSearchParams({ coupon: cp.id, code: GIFT.code, expires_at: String(until), 'metadata[kaynak]': 'site-hediye' }));
+    }
+    created = true;
+  }
+  let cp = pc.coupon || (pc.promotion && pc.promotion.coupon);
+  if (typeof cp === 'string') cp = await stripe(env, `coupons/${cp}`);
+  const ok = cp && cp.valid !== false && cp.amount_off === GIFT.off * 100 && (cp.currency || 'try') === 'try' && !pc.max_redemptions;
+  if (ok) await putJson(env, 'sistem/hediye-kod.json', { promo: pc.id, coupon: cp.id, at: new Date().toISOString(), created });
+  return { ready: !!ok, created, code: pc.code, off: cp && cp.amount_off / 100, currency: cp && cp.currency, couponEnds: cp && cp.redeem_by ? new Date(cp.redeem_by * 1000).toISOString() : null, codeEnds: pc.expires_at ? new Date(pc.expires_at * 1000).toISOString() : null, limit: pc.max_redemptions || null };
+}
+async function adminGift(url, env, req, asFile) {
+  const cookie = ((req && req.headers.get('cookie')) || '').match(/(?:^|;\s*)mk=([0-9a-f]+)/);
+  if (!env.ADMIN_KEY || !((url.searchParams.get('key') === env.ADMIN_KEY) || (cookie && cookie[1] === await ownerCookie(env)))) return new Response('\u041d\u0435\u0442 \u0434\u043e\u0441\u0442\u0443\u043f\u0430. \u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u043e\u0442\u043a\u0440\u043e\u0439\u0442\u0435 \u0441\u043f\u0438\u0441\u043e\u043a \u0437\u0430\u043a\u0430\u0437\u043e\u0432.', { status: 401, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+  const keys = []; let cursor;
+  do { const pg = await env.PHOTOS.list({ prefix: 'hediye/', cursor }); keys.push(...pg.objects.map(o => o.key)); cursor = pg.truncated ? pg.cursor : null; } while (cursor);
+  const all = (await Promise.all(keys.map(k => getJson(env, k)))).filter(r => r && r.email).sort((a, b) => String(b.first).localeCompare(String(a.first)));
+  const agreed = all.filter(r => r.ok);
+  if (asFile) {   // for Excel: UTF-8 with a BOM, \u00ab;\u00bb between the columns
+    const only = url.searchParams.get('izin') === '1', list = only ? agreed : all;
+    const cell = s => /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    const lines = ['\u0410\u0434\u0440\u0435\u0441;\u041a\u043e\u0433\u0434\u0430 \u043e\u0441\u0442\u0430\u0432\u0438\u043b;\u0421\u043e\u0433\u043b\u0430\u0441\u0438\u0435 \u043d\u0430 \u0440\u0430\u0441\u0441\u044b\u043b\u043a\u0443;\u041a\u043e\u0433\u0434\u0430 \u0434\u0430\u043d\u043e \u0441\u043e\u0433\u043b\u0430\u0441\u0438\u0435;\u0421\u043a\u043e\u043b\u044c\u043a\u043e \u0440\u0430\u0437',
+      ...list.map(r => [r.email, date(r.first), r.ok ? '\u0434\u0430' : '\u043d\u0435\u0442', r.okAt ? date(r.okAt) : '', String(r.count || 1)].map(cell).join(';'))];
+    return new Response('\ufeff' + lines.join('\r\n'), { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="masaliya-hediye${only ? '-soglasie' : ''}.csv"` } });
+  }
+  const btn = (href, text) => `<a href="${href}" style="display:inline-block;padding:10px 16px;background:#6b1d2a;color:#fff;border-radius:6px;text-decoration:none;margin:0 8px 8px 0">${text}</a>`;
+  return page('\u041f\u043e\u0434\u0430\u0440\u043e\u043a: \u0430\u0434\u0440\u0435\u0441\u0430', `<h1>\u041f\u043e\u0434\u0430\u0440\u043e\u043a: \u0430\u0434\u0440\u0435\u0441\u0430 <small style="font-size:14px;font-weight:400"><a href="/admin">\u2190 \u0417\u0430\u043a\u0430\u0437\u044b</a></small></h1>
+    <p>\u0412\u0441\u0435\u0433\u043e \u0430\u0434\u0440\u0435\u0441\u043e\u0432: <b>${all.length}</b> \u00b7 \u0441\u043e\u0433\u043b\u0430\u0441\u043d\u044b \u043d\u0430 \u0440\u0430\u0441\u0441\u044b\u043b\u043a\u0443: <b>${agreed.length}</b></p>
+    <p>${btn('/admin/hediye.csv?izin=1', '\u2193 \u0421\u043a\u0430\u0447\u0430\u0442\u044c \u0441\u043e\u0433\u043b\u0430\u0441\u043d\u044b\u0445 (\u0434\u043b\u044f \u0440\u0430\u0441\u0441\u044b\u043b\u043a\u0438)')}${btn('/admin/hediye.csv', '\u2193 \u0421\u043a\u0430\u0447\u0430\u0442\u044c \u0432\u0441\u0435 \u0430\u0434\u0440\u0435\u0441\u0430')}</p>
+    <table><tr><th>\u0410\u0434\u0440\u0435\u0441</th><th>\u041a\u043e\u0433\u0434\u0430 \u043e\u0441\u0442\u0430\u0432\u0438\u043b</th><th>\u0420\u0430\u0441\u0441\u044b\u043b\u043a\u0430</th><th>\u0421\u043a\u043e\u043b\u044c\u043a\u043e \u0440\u0430\u0437</th></tr>${all.map(r => `<tr><td>${esc(r.email)}</td><td>${date(r.first)}</td><td>${r.ok ? '<b style="color:#2e7d32">\u0434\u0430</b> <small>' + date(r.okAt) + '</small>' : '\u043d\u0435\u0442'}</td><td>${r.count || 1}</td></tr>`).join('') || '<tr><td colspan="4">\u041f\u043e\u043a\u0430 \u043d\u0438\u043a\u043e\u0433\u043e.</td></tr>'}</table>
+    <p style="color:#777">\u0420\u0435\u043a\u043b\u0430\u043c\u043d\u044b\u0435 \u043f\u0438\u0441\u044c\u043c\u0430 \u043c\u043e\u0436\u043d\u043e \u043e\u0442\u043f\u0440\u0430\u0432\u043b\u044f\u0442\u044c \u0442\u043e\u043b\u044c\u043a\u043e \u0442\u0435\u043c, \u0443 \u043a\u043e\u0433\u043e \u00ab\u0434\u0430\u00bb, \u0438 \u0442\u043e\u043b\u044c\u043a\u043e \u043f\u043e\u0441\u043b\u0435 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u0438 \u0432 \u0130YS.</p>`);
 }
 
 async function createOrder(req, env) {
@@ -521,7 +592,7 @@ async function adminListPage(url, env) {
   orders.sort((a, b) => b.created.localeCompare(a.created));
   const rows = await Promise.all(orders.map(async o => `<tr class="${o.cancelled ? 'iptal' : o.status}"><td><a href="/admin/${o.id}?t=${await token(env, o.id)}">${o.id}</a></td><td>${date(o.created)}</td><td>${o.items.map(it => `${esc(it.title)}<br><small>${esc(it.setName)} \u00b7 ${esc(it.contents)}${it.giftBox ? ' \u00b7 hediye kutusu' : ''}</small>`).join('<br>')}</td><td>${paidSum(o).toLocaleString('tr-TR')} TL${o.promoCode ? '<br><small>kod ' + esc(o.promoCode) + '</small>' : ''}</td><td><b>${stageLabel(o)}</b> ${refundBadge(o)}${!o.cancelled && o.review && o.review.state === 'duzeltme' ? '<br><b style="color:#b0412e">D\u00fczeltme istendi</b>' : !o.cancelled && o.review && o.review.state === 'bekliyor' ? '<br><small>Onay bekleniyor</small>' : ''}</td><td>${esc(o.contact.name || '')}<br>${esc(o.contact.phone)}<br>${esc(o.contact.email)}</td><td>${await cancelButton(env, o, '/admin')}</td></tr>`));
   const note = url.searchParams.get('not');
-  return page('Sipari\u015fler', `<h1>Sipari\u015fler <small style="font-size:14px;font-weight:400"><a href="/admin/istatistik">\u0130statistik \u2192</a> \u00b7 <a href="/admin/eposta">\u041f\u043e\u0447\u0442\u0430 \u2192</a></small></h1>${note ? `<p class="flash">${esc(note)}</p>` : ''}<p>${orders.filter(o => o.status === 'odendi').length} \u00f6denmi\u015f sipari\u015f. \u00d6denmeyenler ${UNPAID_DAYS} g\u00fcn sonra silinir.</p>
+  return page('Sipari\u015fler', `<h1>Sipari\u015fler <small style="font-size:14px;font-weight:400"><a href="/admin/istatistik">\u0130statistik \u2192</a> \u00b7 <a href="/admin/eposta">\u041f\u043e\u0447\u0442\u0430 \u2192</a> \u00b7 <a href="/admin/hediye">\u041f\u043e\u0434\u0430\u0440\u043e\u043a: \u0430\u0434\u0440\u0435\u0441\u0430 \u2192</a></small></h1>${note ? `<p class="flash">${esc(note)}</p>` : ''}<p>${orders.filter(o => o.status === 'odendi').length} \u00f6denmi\u015f sipari\u015f. \u00d6denmeyenler ${UNPAID_DAYS} g\u00fcn sonra silinir.</p>
     <table><tr><th>No</th><th>Tarih</th><th>Kitaplar</th><th>Tutar</th><th>A\u015fama</th><th>M\u00fc\u015fteri</th><th></th></tr>${rows.join('')}</table>`);
 }
 
@@ -903,6 +974,16 @@ async function removeUnpaid(env) {
       cursor = page.truncated ? page.cursor : null;
     } while (cursor);
   }
+  // the gift's addresses (09.12): without consent to campaign e-mails an address is kept 30 days, as the KVKK page says
+  let cur;
+  do {
+    const pg = await env.PHOTOS.list({ prefix: 'hediye/', cursor: cur });
+    for (const obj of pg.objects) {
+      const r = await getJson(env, obj.key).catch(() => null);
+      if (r && !r.ok && Date.parse(r.last || r.first) < Date.now() - 30 * 864e5) await env.PHOTOS.delete(obj.key);
+    }
+    cur = pg.truncated ? pg.cursor : null;
+  } while (cur);
 }
 
 /* ---------- helpers ---------- */
