@@ -1633,3 +1633,94 @@ body[data-page="urunler"] .pr-sec { padding-bottom: 0; }
 .hm-photos .slots { margin-top: 0; }
 @media (max-width: 560px) { .hm-fields { grid-template-columns: 1fr; } .hero-more { padding: 12px 12px 14px; } }
 @media (prefers-reduced-motion: reduce) { .hero-more.pop { animation: none; } }
+
+/* ---------- the gift (09.12, her words «точно такое же оформление» as artucky.com): a cream «HEDİYE» tag over a round gift button
+   at the bottom left → a black card: a countdown in two boxes, a gold line, «Hediyeni Kazı ♡», a gold strip to scratch, then
+   «Son bir adım kaldı» with the e-mail, then the code. One code for everyone; the countdown runs to the real end of the offer ---------- */
+.gift-fab { position: fixed; z-index: 46; left: max(14px, env(safe-area-inset-left, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  width: 76px; height: 76px; padding: 0; border-radius: 50%; cursor: pointer; display: grid; place-items: center;
+  background: radial-gradient(circle at 40% 35%, #fbf3dc, #f1e2b6); border: 2px solid #d9b56a; color: #3a2a14;
+  box-shadow: 0 10px 24px -8px rgba(0,0,0,.7); -webkit-tap-highlight-color: transparent; transition: opacity .25s; }
+.gift-fab svg { width: 34px; height: 34px; animation: giftNod 3.2s ease-in-out infinite; transform-origin: 50% 80%; }
+@keyframes giftNod { 0%, 70%, 100% { transform: rotate(0); } 76% { transform: rotate(-12deg); } 82% { transform: rotate(10deg); } 88% { transform: rotate(-6deg); } 94% { transform: rotate(3deg); } }
+@media (prefers-reduced-motion: reduce) { .gift-fab svg { animation: none; } }
+.gift-tag { position: fixed; z-index: 47; left: max(12px, env(safe-area-inset-left, 0px)); bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+  display: inline-flex; align-items: center; gap: 6px; transition: opacity .25s; }
+.gift-tag .gift-x { width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid #d9b56a; background: #fbf3dc; color: #3a2a14; font: 600 15px/1 var(--f-body); display: grid; place-items: center; cursor: pointer; padding: 0; }
+.gift-tag .gift-lbl { border-radius: 999px; border: 2px solid #d9b56a; background: #f6e7b9; color: #3a2a14; padding: 5px 14px; font: 600 var(--t-sm) var(--f-body); letter-spacing: .12em; cursor: pointer; }
+body:has(#buybar) .gift-fab { bottom: calc(78px + env(safe-area-inset-bottom, 0px)); }
+body:has(#buybar) .gift-tag { bottom: calc(142px + env(safe-area-inset-bottom, 0px)); }
+body[data-page="home"] .gift-fab { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
+body[data-page="home"] .gift-tag { bottom: calc(128px + env(safe-area-inset-bottom, 0px)); }
+.gift-off { opacity: 0 !important; pointer-events: none !important; }
+
+.gift-modal { position: fixed; inset: 0; z-index: 96; display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top, 0px)) 16px max(16px, env(safe-area-inset-bottom, 0px));
+  background: rgba(30,22,16,.55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.gift-modal[hidden] { display: none; }
+.gift-card { position: relative; width: min(100%, 400px); max-height: 100%; overflow: auto; text-align: center; color: #f3ece0; box-sizing: border-box;
+  background: linear-gradient(180deg, #17140f, #100e0b); border-radius: 26px; padding: 34px 22px 22px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.95); font-family: var(--f-body); }
+.gift-card .gift-close { position: absolute; top: 18px; right: 18px; width: 34px; height: 34px; border: 0; background: none; color: #a9a294; font-size: 30px; font-weight: 300; line-height: 1; cursor: pointer; }
+.gift-timer { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 22px; }
+.gift-timer > span { min-width: 58px; padding: 8px 8px 6px; border-radius: 10px; background: #2b2519; display: grid; line-height: 1; }
+.gift-timer b { font: 700 2rem/1 ui-monospace, "SF Mono", Menlo, monospace; color: #f3ece0; }
+.gift-timer small { margin-top: 5px; font: 500 .62rem var(--f-body); letter-spacing: .14em; color: #b9a47a; }
+.gift-timer i { font-style: normal; font: 700 1.6rem/1 var(--f-body); color: #d6a64d; }
+.gift-eyebrow { margin: 0 0 14px; font: 500 var(--t-sm) var(--f-body); letter-spacing: .22em; color: #d6a64d; }
+.gift-card h2 { margin: 0 0 18px; font: 700 2.15rem/1.1 var(--f-body); color: #fff; letter-spacing: -.01em; }
+.gift-card h2 span { font-weight: 300; }
+.gift-quote { margin: 0 0 22px; font-size: var(--t-md); color: #d8d0c2; line-height: 1.5; text-wrap: balance; }
+.gift-box { border: 1px solid #3b352c; border-radius: 18px; background: #16130f; padding: 20px 18px 18px; }
+.gift-box[hidden] { display: none; }
+.gift-box h3 { margin: 0 0 4px; font: 700 1.2rem var(--f-body); color: #fff; }
+.gift-box p { margin: 0 0 14px; color: #bdb5a7; font-size: var(--t-md); line-height: 1.45; text-wrap: balance; }
+.gift-scratch { position: relative; height: 120px; border-radius: 12px; overflow: hidden; background: radial-gradient(90% 120% at 50% 50%, #2a2318, #16130f);
+  display: grid; place-items: center; align-content: center; gap: 4px; }
+.gift-scratch .gift-amount { font: 700 2.6rem/1 var(--f-body); color: #f0c870; }
+.gift-scratch .gift-what { font: 500 var(--t-xs) var(--f-body); letter-spacing: .18em; text-transform: uppercase; color: #d8d0c2; }
+.gift-scratch canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; transition: opacity .5s; }
+.gift-scratch.done canvas { opacity: 0; pointer-events: none; }
+.gift-box input[type="email"] { width: 100%; box-sizing: border-box; font: 400 var(--t-md) var(--f-body); color: #f3ece0; background: #1d1a15;
+  border: 1px solid #4a4337; border-radius: 10px; padding: 14px 16px; }
+.gift-box input[type="email"]::placeholder { color: #8f887b; }
+.gift-box input[type="email"]:focus { outline: none; border-color: #d6a64d; }
+.gift-ok { display: flex; gap: 8px; align-items: center; justify-content: center; margin: 14px 0; color: #bdb5a7; font-size: var(--t-sm); cursor: pointer; }
+.gift-ok input { width: 16px; height: 16px; margin: 0; accent-color: #d6a64d; flex: none; }
+.gift-ok a { color: #d8d0c2; }
+.gift-go { display: block; width: 100%; box-sizing: border-box; border: 0; border-radius: 9px; padding: 16px; cursor: pointer; text-decoration: none; text-align: center;
+  background: #d6a64d; color: #1a140c; font: 600 var(--t-md) var(--f-body); letter-spacing: .04em; text-transform: uppercase; }
+.gift-err { min-height: 1.1em; margin: 8px 0 0 !important; font-size: var(--t-xs) !important; color: #f0a3a3 !important; }
+.gift-code { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1.5px dashed #d6a64d; border-radius: 12px; padding: 12px 12px 12px 16px; margin-bottom: 14px; }
+.gift-code b { font: 700 1.35rem var(--f-body); letter-spacing: .08em; color: #f0c870; }
+.gift-code button { border: 1px solid #4a4337; background: none; color: #f3ece0; border-radius: 8px; padding: 8px 12px; font: 500 var(--t-xs) var(--f-body); letter-spacing: .12em; text-transform: uppercase; cursor: pointer; }
+.gift-foot { margin: 22px 0 0; font-size: var(--t-sm); color: #8f887b; }
+.gift-foot a { color: inherit; }
+.gift-code { padding: 10px 10px 10px 14px; }
+.gift-code b { font-size: 1.12rem; letter-spacing: .05em; min-width: 0; }
+.gift-code button { flex: none; padding: 8px 10px; }
+/* 09.12, her words «в середину перемести его, над для девочек»: on the home page's first screen the gift stands above the girls'
+   window, level with the seal (mirroring the WhatsApp flag on the right); below the first screen and on other pages, bottom left */
+.gift-fab.gift-abs, .gift-tag.gift-abs { position: absolute; bottom: auto !important; }
+.gift-fab.gift-abs { width: 70px; height: 70px; }
+/* 09.12: the round sticker from the next chat (a gift on a disc, red on green or on yellow) instead of the cream circle */
+.gift-fab { background: none; border: 0; box-shadow: none; width: 84px; height: 84px; }
+.gift-fab.gift-abs { width: 84px; height: 84px; }
+.gift-fab img { width: 100%; height: 100%; display: block; filter: drop-shadow(0 6px 12px rgba(0,0,0,.55)); animation: giftNod 3.2s ease-in-out infinite; transform-origin: 50% 75%; }
+@media (prefers-reduced-motion: reduce) { .gift-fab img { animation: none; } }
+.gift-tag .gift-lbl { background: #fff6e0; border-color: #d62032; color: #c4162a; }
+.gift-tag .gift-x { background: #fff6e0; border-color: #d62032; color: #c4162a; }
+.gift-tag .gift-lbl, .gift-tag .gift-x { background: linear-gradient(180deg, #f4dfb3, #e2b56b); border-color: #b98a43; color: #5a1622; }   /* the tag in the seal's colours too */
+/* 09.12, her words: «HEDİYE» in a ring around the sticker, like the words on the psychologist's seal; no tag below */
+.gift-fab, .gift-fab.gift-abs { width: 108px; height: 108px; }
+.gift-fab svg { width: 100%; height: 100%; display: block; overflow: visible; filter: drop-shadow(0 6px 10px rgba(0,0,0,.55)); animation: none; }
+.gift-fab svg image { animation: giftNod 3.2s ease-in-out infinite; transform-origin: 100px 115px; transform-box: view-box; }
+@media (prefers-reduced-motion: reduce) { .gift-fab svg image { animation: none; } }
+.gift-ring { font: 600 25px var(--f-body); letter-spacing: .22em; fill: url(#giftInk); }
+.gift-ring-s { font-size: 19px; letter-spacing: .14em; }
+.gift-ring-star { font-size: 13px; letter-spacing: 0; }
+.gift-tag .gift-x { width: 22px; height: 22px; font-size: 13px; }
+/* 09.12: the badge drawn like the psychologist's seal and smaller than it (76 px beside the 92 px seal; 72 px in the corner) */
+.gift-fab, .gift-fab.gift-abs { width: 76px; height: 76px; }
+.gift-fab:not(.gift-abs) { width: 72px; height: 72px; }
+.gift-fab svg { filter: drop-shadow(0 6px 12px rgba(0,0,0,.5)); }
+.gift-fab svg .gift-box-ico { animation: giftNod 3.2s ease-in-out infinite; transform-origin: 100px 118px; transform-box: view-box; }
+@media (prefers-reduced-motion: reduce) { .gift-fab svg .gift-box-ico { animation: none; } }

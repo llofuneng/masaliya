@@ -1974,3 +1974,149 @@ document.addEventListener('DOMContentLoaded', () => {
     renderProduct();
   }
 });
+
+/* ---------- the gift (09.12, her words: the same look as artucky.com) — one multi-use code for everyone. The countdown runs to the
+   real end of the offer (a timer that starts again at every visit would be a false claim). The e-mail and the tick go to the
+   order worker (/api/hediye), which keeps them; the list is on its /admin/hediye page. ---------- */
+const GIFT = { code: 'MASALRTK250', off: 250, until: '2026-12-20T23:59:59+03:00', untilText: '20 Aralık' };
+(function giftSetup() {
+  const run = () => {
+    const page = document.body.dataset.page;
+    if (!GIFT || Date.now() > Date.parse(GIFT.until) || ['sepet', 'siparis', 'tesekkurler'].includes(page)) return;
+    const KEY = 'masaliya-hediye';
+    let st = {}; try { st = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
+    const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
+    if (st.closed && Date.now() - st.closed < 864e5 && !st.email) return;   // closed with × : not again today
+    const ICON = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="13" width="22" height="14" rx="1.5"/><path d="M3.5 9h25v4h-25zM16 9v18M16 9c-2-4.5-8-5-8-1.6C8 9.4 13 9 16 9zm0 0c2-4.5 8-5 8-1.6C24 9.4 19 9 16 9z"/></svg>';
+    const tag = document.createElement('div');
+    tag.className = 'gift-tag';
+    tag.innerHTML = '<button type="button" class="gift-x" aria-label="Kapat">×</button>';   // only the small × now: «HEDİYE» is in the ring
+    const fab = document.createElement('button');
+    fab.type = 'button'; fab.className = 'gift-fab'; fab.setAttribute('aria-label', 'Hediyeni aç');
+    // 09.12, her words «очень дёшево смотрится… как плашка у психолога»: the badge is drawn exactly like the psychologist's seal —
+    // the same scalloped gold edge, «HEDİYE» in burgundy inside the gold ring, a burgundy middle with a gold gift; smaller than
+    // the seal; no amount on it (her words: the sum shows only after the gold is scratched)
+    fab.innerHTML = `<svg viewBox="0 0 200 200" aria-hidden="true" focusable="false"><defs>
+      <radialGradient id="gs-g" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#f4dfb3"/><stop offset=".55" stop-color="#e2b56b"/><stop offset="1" stop-color="#b98a43"/></radialGradient>
+      <radialGradient id="gs-b" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#8a4a52"/><stop offset=".75" stop-color="#4a1620"/></radialGradient>
+      <path id="gs-t" d="M 31,100 A 69,69 0 0 1 169,100"/><path id="gs-u" d="M 20,100 A 80,80 0 0 0 180,100"/></defs>
+      <path d="M100.00,1.00L109.72,7.51L120.58,3.16L128.74,11.55L140.27,9.56L146.50,19.46L158.19,19.91L162.23,30.89L173.57,33.76L175.24,45.34L185.74,50.50L184.96,62.17L194.15,69.41L190.97,80.66L198.46,89.65L193.00,100.00L198.46,110.35L190.97,119.34L194.15,130.59L184.96,137.83L185.74,149.50L175.24,154.66L173.57,166.24L162.23,169.11L158.19,180.09L146.50,180.54L140.27,190.44L128.74,188.45L120.58,196.84L109.72,192.49L100.00,199.00L90.28,192.49L79.42,196.84L71.26,188.45L59.73,190.44L53.50,180.54L41.81,180.09L37.77,169.11L26.43,166.24L24.76,154.66L14.26,149.50L15.04,137.83L5.85,130.59L9.03,119.34L1.54,110.35L7.00,100.00L1.54,89.65L9.03,80.66L5.85,69.41L15.04,62.17L14.26,50.50L24.76,45.34L26.43,33.76L37.77,30.89L41.81,19.91L53.50,19.46L59.73,9.56L71.26,11.55L79.42,3.16L90.28,7.51L100.00,1.00Z" fill="url(#gs-g)"/>
+      <circle cx="100" cy="100" r="88" fill="none" stroke="#6b1d2a" stroke-width="1.4" opacity=".55"/><circle cx="100" cy="100" r="54" fill="url(#gs-b)" stroke="#6b1d2a" stroke-width="2"/>
+      <circle cx="100" cy="100" r="48" fill="none" stroke="#e2b56b" stroke-width="1" opacity=".7"/>
+      <g class="gift-box-ico" fill="none" stroke="#f4dfb3" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="76" y="93" width="48" height="12" rx="2.5"/><rect x="80" y="105" width="40" height="26" rx="2.5"/><path d="M100 93 V131"/>
+        <path d="M100 92 C94 79 80 76 80 85 C80 91 92 92 100 92 Z M100 92 C106 79 120 76 120 85 C120 91 108 92 100 92 Z"/></g>
+      <g font-family="Jost, 'Avenir Next', sans-serif" font-weight="600" fill="#4a1620">
+        <text font-size="27" letter-spacing="5"><textPath href="#gs-t" startOffset="50%" text-anchor="middle">HEDİYE</textPath></text>
+        <text font-size="21" letter-spacing="2"><textPath href="#gs-u" startOffset="50%" text-anchor="middle">KAZI, KEŞFET</textPath></text></g></svg>`;
+    document.body.append(tag, fab);
+    // the place: above the girls' window, level with the seal, on the home page's first screen; else the bottom-left corner
+    const door = document.querySelector('a.door[href="kizlar.html"] .door-art'), seal = document.querySelector('.psy-seal');
+    const place = () => {
+      const up = page === 'home' && door && seal && scrollY < innerHeight * .55 && innerWidth < 1001;
+      [fab, tag].forEach(el => { el.classList.toggle('gift-abs', !!up); el.style.left = el.style.top = el.style.bottom = ''; });
+      if (!up) { const r = fab.getBoundingClientRect(); tag.style.left = (r.right - 13) + 'px'; tag.style.top = (r.top - 9) + 'px'; /* the × at the badge's top-right corner, off the letters */ tag.style.bottom = 'auto'; return; }
+      const d = door.getBoundingClientRect(), s = seal.getBoundingClientRect();
+      const cx = Math.min(d.left + d.width / 2, s.left - fab.offsetWidth / 2 - 6) + scrollX, cy = s.top + s.height / 2 + scrollY;   // over the girls' window, clear of the seal
+      fab.style.left = (cx - fab.offsetWidth / 2) + 'px'; fab.style.top = (cy - fab.offsetHeight / 2) + 'px';
+      tag.style.left = (cx - fab.offsetWidth / 2 - 9) + 'px'; tag.style.top = (cy - fab.offsetHeight / 2 - 9) + 'px';   // the × at the top left (at the right it sat on the letters and the seal)
+    };
+    place(); addEventListener('scroll', place, { passive: true }); addEventListener('resize', place); addEventListener('load', place);
+    const modal = document.createElement('div');
+    modal.className = 'gift-modal'; modal.hidden = true; modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.setAttribute('aria-label', 'Hediyeni Kazı');
+    modal.innerHTML = `<div class="gift-card">
+      <button class="gift-close" type="button" aria-label="Kapat">×</button>
+      <div class="gift-timer" aria-label="Kampanyanın bitmesine kalan süre"><span><b>00</b><small>GÜN</small></span><i>:</i><span><b>00</b><small>SAAT</small></span></div>
+      <p class="gift-eyebrow">YILBAŞI HEDİYEN SENİNLE ✨</p>
+      <h2>Hediyeni Kazı <span>♡</span></h2>
+      <p class="gift-quote"><span style="white-space:nowrap">" Yılbaşı hediyen seni bekliyor. "</span> Kazı, indirimini keşfet.</p>
+      <div class="gift-box gift-s1">
+        <div class="gift-scratch"><span class="gift-amount">${GIFT.off} TL</span><span class="gift-what">indirim · tüm ürünlerde</span><canvas aria-hidden="true"></canvas></div>
+      </div>
+      <form class="gift-box gift-s2" hidden novalidate>
+        <h3>Son bir adım kaldı:</h3>
+        <p>E-posta adresini gir, ${GIFT.off} TL indirim kodun bu ekranda gösterilsin.</p>
+        <input type="email" name="email" placeholder="ornek@eposta.com" autocomplete="email" inputmode="email" required>
+        <label class="gift-ok"><input type="checkbox" name="ok"><span>Kampanya e-postaları almak istiyorum.</span></label>
+        <button class="gift-go" type="submit">Kodumu göster</button>
+        <p class="gift-err" aria-live="polite"></p>
+      </form>
+      <div class="gift-box gift-s3" hidden>
+        <h3>${GIFT.off} TL indirim kodun:</h3>
+        <p>Sepette «Promosyon kodu» alanına yaz.</p>
+        <div class="gift-code"><b>${GIFT.code}</b><button type="button" class="gift-copy">Kopyala</button></div>
+        <a class="gift-go" href="index.html#home-grid">Masallara bak</a>
+      </div>
+      <p class="gift-foot">Tüm ürünlerde · ${GIFT.untilText}’a kadar · <a href="kvkk.html" target="_blank">KVKK</a></p>
+    </div>`;
+    document.body.appendChild(modal);
+    const $ = s => modal.querySelector(s);
+    const box = $('.gift-scratch'), cv = box.querySelector('canvas'), s1 = $('.gift-s1'), form = $('.gift-s2'), s3 = $('.gift-s3');
+    // the countdown to the real end of the offer: days and hours, on the last day hours and minutes
+    const tick = () => {
+      const left = Math.max(0, Date.parse(GIFT.until) - Date.now()), d = Math.floor(left / 864e5), h = Math.floor(left / 36e5) % 24, m = Math.floor(left / 6e4) % 60;
+      const cells = d ? [[d, 'GÜN'], [h, 'SAAT']] : [[h, 'SAAT'], [m, 'DAKİKA']];
+      modal.querySelectorAll('.gift-timer > span').forEach((el, i) => { el.querySelector('b').textContent = String(cells[i][0]).padStart(2, '0'); el.querySelector('small').textContent = cells[i][1]; });
+    };
+    const showDone = () => { s1.hidden = true; form.hidden = true; s3.hidden = false; };
+    const reveal = () => { if (box.classList.contains('done')) return; box.classList.add('done'); setTimeout(() => { s1.hidden = true; form.hidden = false; }, 900); };
+    let painted = false;
+    const paint = () => {
+      const r = box.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2);
+      cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+      const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const g = c.createLinearGradient(0, 0, r.width, r.height);
+      g.addColorStop(0, '#f6dfa0'); g.addColorStop(.45, '#d6a64d'); g.addColorStop(.7, '#f0cf82'); g.addColorStop(1, '#a87a2c');
+      c.fillStyle = g; c.fillRect(0, 0, r.width, r.height);
+      c.fillStyle = 'rgba(255,255,255,.5)';
+      for (let i = 0; i < 60; i++) { const x = (i * 97) % r.width, y = (i * 53) % r.height; c.beginPath(); c.arc(x, y, (i % 3) * .6 + .6, 0, 7); c.fill(); }
+      c.fillStyle = 'rgba(60,38,10,.6)'; c.font = '600 15px Jost, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('✦  BURAYI KAZI  ✦', r.width / 2, r.height / 2);
+      painted = true;
+    };
+    let last = null, moves = 0;
+    const scratch = (x, y) => {
+      const c = cv.getContext('2d'); c.globalCompositeOperation = 'destination-out'; c.lineCap = 'round'; c.lineWidth = 38;
+      c.beginPath(); if (last) c.moveTo(last.x, last.y); else c.moveTo(x - .1, y); c.lineTo(x, y); c.stroke(); last = { x, y };
+      if (++moves % 8 === 0) {   // how much of the gold is gone
+        const d = c.getImageData(0, 0, cv.width, cv.height).data; let clear = 0, n = 0;
+        for (let i = 3; i < d.length; i += 64) { n++; if (d[i] < 40) clear++; }
+        if (clear / n > .45) reveal();
+      }
+    };
+    const at = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); last = null; scratch(...at(e)); });
+    cv.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'touch') scratch(...at(e)); });
+    cv.addEventListener('pointerup', () => { last = null; });
+    let timer;
+    const open = () => {
+      modal.hidden = false; document.documentElement.style.overflow = 'hidden'; tag.classList.add('gift-off'); fab.classList.add('gift-off');
+      tick(); timer = setInterval(tick, 20000);
+      if (st.email) showDone(); else if (!painted) requestAnimationFrame(paint);
+    };
+    const close = () => { modal.hidden = true; document.documentElement.style.overflow = ''; tag.classList.remove('gift-off'); fab.classList.remove('gift-off'); clearInterval(timer); };
+    fab.addEventListener('click', open);
+        tag.querySelector('.gift-x').addEventListener('click', () => { tag.remove(); fab.remove(); st.closed = Date.now(); save(); });
+    $('.gift-close').addEventListener('click', close);
+    modal.addEventListener('click', e => { if (e.target === modal) close(); });
+    addEventListener('keydown', e => { if (e.key === 'Escape' && !modal.hidden) close(); });
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const email = form.email.value.trim(), err = $('.gift-err'), go = form.querySelector('.gift-go');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) { err.textContent = 'E-posta adresini kontrol eder misin?'; form.email.focus(); return; }
+      err.textContent = ''; go.disabled = true;
+      // the order worker keeps the address and the consent; if it does not answer in time the visitor still gets the code
+      try {
+        const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 7000);
+        await fetch(ORDER_API + '/api/hediye', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, ok: form.ok.checked }), signal: ctl.signal });
+        clearTimeout(to);
+      } catch (x) {}
+      st.email = email; st.ok = form.ok.checked; st.at = Date.now(); save();
+      showDone();
+    });
+    $('.gift-copy').addEventListener('click', async e => {
+      try { await navigator.clipboard.writeText(GIFT.code); e.target.textContent = 'Kopyalandı ✓'; } catch (x) { e.target.textContent = GIFT.code; }
+    });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
+})();
