@@ -1723,4 +1723,8 @@ body[data-page="home"] .gift-tag { bottom: calc(128px + env(safe-area-inset-bott
 .gift-fab:not(.gift-abs) { width: 72px; height: 72px; }
 .gift-fab svg { filter: drop-shadow(0 6px 12px rgba(0,0,0,.5)); }
 .gift-fab svg .gift-box-ico { animation: giftNod 3.2s ease-in-out infinite; transform-origin: 100px 118px; transform-box: view-box; }
+/* 12.12: the gift badge never covers the price or the pages strip — it slides out of the way while they are on screen */
+.gift-fab, .gift-tag { transition: opacity .28s ease, transform .28s ease; }
+.gift-fab.gift-off, .gift-tag.gift-off { opacity: 0; transform: translateX(-150%); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .gift-fab, .gift-tag { transition: none; } }
 @media (prefers-reduced-motion: reduce) { .gift-fab svg .gift-box-ico { animation: none; } }

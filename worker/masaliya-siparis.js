@@ -57,6 +57,7 @@ export default {
       if (req.method === 'POST' && url.pathname === '/api/item') return cors(env, await addItem(req, env));
       if (req.method === 'POST' && url.pathname === '/api/order') return cors(env, await createOrder(req, env));
       if (req.method === 'POST' && url.pathname === '/api/kod') return cors(env, await checkCode(req, env));
+      if (req.method === 'POST' && url.pathname === '/api/iz') return cors(env, await trackStep(req, env));
       if (req.method === 'POST' && url.pathname === '/api/hediye') return cors(env, await giftSignup(req, env));
       if (req.method === 'GET' && url.pathname === '/api/hediye') return cors(env, json(await ensureGiftCode(env)));
       if (req.method === 'POST' && url.pathname === '/api/stripe') return await stripeEvent(req, env);
@@ -489,6 +490,28 @@ async function countDay(env, what, product, n = 1) {
     await putJson(env, key, d);
   } catch (e) { console.log('count failed', e); }
 }
+/* ---------- the steps before the cart (12.12) ----------
+   the cart counter above only fires after three photos are in, so on its own it cannot say where people stop.
+   These are plain daily counts of anonymous steps: no cookies, no addresses, nothing about a person. */
+const IZ_STEPS = ['anasayfa', 'kitap', 'form', 'foto', 'foto_uyari', 'foto_tamam', 'sepet_dene', 'sepet_hata'];
+async function trackStep(req, env) {
+  let b = {};
+  try { b = JSON.parse(await req.text()); } catch (e) {}
+  const step = String((b && b.step) || '');
+  if (!IZ_STEPS.includes(step)) return json({ ok: false }, 400);
+  const why = String((b && b.why) || '').replace(/[^a-z0-9_]/g, '').slice(0, 16);
+  await countStep(env, why ? step + '_' + why : step);
+  return json({ ok: true });
+}
+async function countStep(env, name) {
+  try {
+    const key = `istatistik/${new Date().toISOString().slice(0, 10)}.json`;
+    const d = (await getJson(env, key)) || { sepet: 0, odemeye: 0, odendi: 0, kitaplar: {} };
+    d.iz = d.iz || {};
+    d.iz[name] = (d.iz[name] || 0) + 1;
+    await putJson(env, key, d);
+  } catch (e) { console.log('iz failed', e); }
+}
 // the mail check (17.11): what is set (never the values of secrets), how the last orders stand, and a test letter on request
 async function adminMail(url, env, req) {
   const cookie = ((req && req.headers.get('cookie')) || '').match(/(?:^|;\s*)mk=([0-9a-f]+)/);
@@ -552,6 +575,15 @@ async function adminStats(url, env, req) {
   const rows = (m, label = x => x) => Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<tr><td>${esc(label(k))}</td><td>${n}</td></tr>`).join('') || '<tr><td colspan="2">\u2014</td></tr>';
   const tot = days.reduce((t, [, d]) => ({ sepet: t.sepet + (d.sepet || 0), odemeye: t.odemeye + (d.odemeye || 0), odendi: t.odendi + (d.odendi || 0) }), { sepet: 0, odemeye: 0, odendi: 0 });
   const kit = days.reduce((m, [, d]) => { for (const [k, n] of Object.entries(d.kitaplar || {})) m[k] = (m[k] || 0) + n; return m; }, {});
+  // the steps before the cart (12.12)
+  const iz = days.reduce((m, [, d]) => { for (const [k, n] of Object.entries(d.iz || {})) m[k] = (m[k] || 0) + n; return m; }, {});
+  const IZ_ADI = { anasayfa: 'Ana sayfa a\u00e7\u0131ld\u0131', kitap: 'Kitap sayfas\u0131 a\u00e7\u0131ld\u0131', form: 'Sipari\u015f formu g\u00f6r\u00fcld\u00fc', foto: 'Foto\u011fraf se\u00e7ildi', foto_uyari: 'Foto\u011fraf i\u00e7in uyar\u0131 \u00e7\u0131kt\u0131', foto_tamam: 'Foto\u011fraf sorunsuz ge\u00e7ti', sepet_dene: '\u201cSepete ekle\u201d bas\u0131ld\u0131', sepet_hata: '\u201cSepete ekle\u201d hata verdi' };
+  // a key belongs to the longest step it matches, so foto_uyari_* is not counted again under foto
+  const izStep = key => IZ_STEPS.filter(st => key === st || key.startsWith(st + '_')).sort((a, b) => b.length - a.length)[0];
+  const izSum = k => Object.entries(iz).filter(([x]) => izStep(x) === k).reduce((a, [, n]) => a + n, 0);
+  const izRows = IZ_STEPS.map(k => `<tr><td>${IZ_ADI[k]}</td><td>${izSum(k)}</td></tr>`).join('')
+    + `<tr><td>Sepete eklendi</td><td>${tot.sepet}</td></tr>`
+    + Object.entries(iz).filter(([k]) => k.startsWith('foto_uyari_') || k.startsWith('sepet_hata_')).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<tr><td>\u00b7 ${esc(k.replace('foto_uyari_', 'uyar\u0131: ').replace('sepet_hata_', 'hata: '))}</td><td>${n}</td></tr>`).join('');
   const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '\u2014';
   const opts = items.reduce((m, it) => { m[it.cover === 'digital' ? 'Dijital' : it.pdf ? 'Sert kapak + PDF' : 'Sert kapak'] = (m[it.cover === 'digital' ? 'Dijital' : it.pdf ? 'Sert kapak + PDF' : 'Sert kapak'] || 0) + 1; if (it.set && it.set !== 'tek') m[it.setName] = (m[it.setName] || 0) + 1; if (it.giftBox) m['Hediye kutusu'] = (m['Hediye kutusu'] || 0) + 1; if (it.about) m['\u201cKahraman hakk\u0131nda\u201d dolu'] = (m['\u201cKahraman hakk\u0131nda\u201d dolu'] || 0) + 1; if ((it.extras || []).length) m['2.\u20133. kahramanl\u0131'] = (m['2.\u20133. kahramanl\u0131'] || 0) + 1; return m; }, {});
   return page('\u0130statistik', `<p><a href="/admin">\u2190 Sipari\u015fler</a></p>${resetNote ? `<p class="flash">${esc(resetNote)}</p>` : ''}<h1>Sipari\u015f hunisi</h1>
@@ -567,6 +599,7 @@ async function adminStats(url, env, req) {
     <h2>G\u00fcnl\u00fck saya\u00e7 (bu s\u00fcr\u00fcmden itibaren, silinmez)</h2>
     <table><tr><th>Toplam</th><td>Sepete: ${tot.sepet} \u00b7 \u00d6demeye ge\u00e7en kitap: ${tot.odemeye} (${pct(tot.odemeye, tot.sepet)}) \u00b7 \u00d6denen kitap: ${tot.odendi} (${pct(tot.odendi, tot.sepet)})</td></tr>
     ${days.slice(0, 30).map(([d, x]) => `<tr><td>${d}</td><td>Sepete ${x.sepet || 0} \u00b7 \u00d6demeye ${x.odemeye || 0} \u00b7 \u00d6dendi ${x.odendi || 0}</td></tr>`).join('')}</table>
+    <h2>Sepetten \u00f6nceki ad\u0131mlar (12.12'den beri)</h2><table>${izRows}</table>
     <h2>Sepete eklenen kitaplar (g\u00fcnl\u00fck saya\u00e7tan)</h2><table>${rows(kit, prodName)}</table>`);
 }
 const ownerCookie = async env => (await hmac(env.ADMIN_KEY || 'masaliya', 'sahip')).slice(0, 32);

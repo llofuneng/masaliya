@@ -132,6 +132,31 @@ const cart = {
 
 /* The order server (Cloudflare Worker, see worker/). Empty = orders can't be sent yet. */
 const ORDER_API = 'https://masaliya-siparis.llo-fun-eng.workers.dev';
+/* 12.12: the steps before the cart. The cart counter only fires once three photos are in, so without these we cannot
+   see where people stop. Aggregate daily counts only — no cookies, no identifiers, nothing about a person. */
+const iz = (step, why) => {
+  try {
+    const body = JSON.stringify({ step, why: why || '' }), u = ORDER_API + '/api/iz';
+    if (navigator.sendBeacon) navigator.sendBeacon(u, new Blob([body], { type: 'text/plain;charset=UTF-8' }));
+    else fetch(u, { method: 'POST', body, headers: { 'content-type': 'text/plain;charset=UTF-8' }, keepalive: true }).catch(() => {});
+  } catch (e) {}
+};
+addEventListener('DOMContentLoaded', () => {
+  const p = document.body.dataset.page;
+  if (p === 'home') iz('anasayfa');
+  else if (p === 'urun') iz('kitap');
+  if (p !== 'urun') return;
+  // the order form is built by the page script: wait for it, then count the first time it comes into view
+  const t = setInterval(() => {
+    const f = document.getElementById('buy');
+    if (!f) return;
+    clearInterval(t);
+    if (!('IntersectionObserver' in window)) return;
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); iz('form'); } }, { threshold: .12 });
+    io.observe(f);
+  }, 400);
+  setTimeout(() => clearInterval(t), 30000);
+});
 
 const SPREADS_DUA = [
   ['img/sihirli-kutuphane-s1.jpg', 'Zeynep tozlu Masallar Kitabı’nı buluyor'],
@@ -1678,6 +1703,7 @@ function renderProduct() {
         input.addEventListener('change', async () => {
           const f = input.files[0];
           if (!f) return;
+          iz('foto');
           slot.classList.add('filled');
           // the whole photo, uncut, as a small printed photo (17.11, her choice C)
           const old = img.querySelector('img'); if (old) { URL.revokeObjectURL(old.src); old.remove(); }
@@ -1690,6 +1716,7 @@ function renderProduct() {
           catch (err) { r = { level: 'ok', messages: ['Otomatik kontrol yapılamadı; fotoğrafı biz kontrol edeceğiz.'], blob: f }; }
           if (input.files[0] !== f) return;   // another photo was chosen meanwhile
           checked[i] = r;
+          iz(r.level === 'ok' ? 'foto_tamam' : 'foto_uyari', r.level === 'ok' ? '' : (r.codes || [])[0] || '');
           slot.dataset.state = r.level;
           if (r.level === 'bad') input.value = '';
           showMessages();
@@ -1775,6 +1802,7 @@ function renderProduct() {
       data.append('item', JSON.stringify(item));
       checked.forEach((r, k) => data.append(`photo${k + 1}`, r.blob, `foto-${k + 1}.jpg`));
       extraHeroes.forEach((h, k) => h.photos.checked.forEach((r, j) => data.append(`ek${k + 1}photo${j + 1}`, r.blob, `ek${k + 1}-foto-${j + 1}.jpg`)));
+      iz('sepet_dene');
       btns.forEach(b => { b.disabled = true; }); say('Fotoğraflarınız yükleniyor…');
       try {
         const { status, out } = await new Promise((done, fail) => {
@@ -1782,11 +1810,11 @@ function renderProduct() {
           x.open('POST', ORDER_API + '/api/item'); x.timeout = 180000;
           x.upload.onprogress = ev => { if (ev.lengthComputable) say(`Fotoğraflarınız yükleniyor… %${Math.min(99, Math.round(ev.loaded / ev.total * 100))}`); };
           x.onload = () => { let o = {}; try { o = JSON.parse(x.responseText); } catch (err) {} done({ status: x.status, out: o }); };
-          x.onerror = () => fail(new Error('Bağlantı kesildi.'));
-          x.ontimeout = () => fail(new Error('Yükleme çok uzun sürdü.'));
+          x.onerror = () => { iz('sepet_hata', 'baglanti'); fail(new Error('Bağlantı kesildi.')); };
+          x.ontimeout = () => { iz('sepet_hata', 'zaman'); fail(new Error('Yükleme çok uzun sürdü.')); };
           x.send(data);
         });
-        if (status !== 200 || !out.id) throw new Error(out.error || 'Kitap sepete eklenemedi.');
+        if (status !== 200 || !out.id) { iz('sepet_hata', String(status)); throw new Error(out.error || 'Kitap sepete eklenemedi.'); }
         // the order server must have kept the extra heroes too (an older server would quietly drop them)
         if (extraHeroes.length && (!out.extras || out.extras.length !== extraHeroes.length)) throw new Error('2. ve 3. kahramanlar şu anda kaydedilemedi.');
         if (!cart.add({ ...out, img: p.img })) {
@@ -2021,7 +2049,20 @@ const GIFT = { code: 'MASALRTK250', off: 250, until: '2026-12-20T23:59:59+03:00'
       fab.style.left = (cx - fab.offsetWidth / 2) + 'px'; fab.style.top = (cy - fab.offsetHeight / 2) + 'px';
       tag.style.left = (cx - fab.offsetWidth / 2 - 9) + 'px'; tag.style.top = (cy - fab.offsetHeight / 2 - 9) + 'px';   // the × at the top left (at the right it sat on the letters and the seal)
     };
-    place(); addEventListener('scroll', place, { passive: true }); addEventListener('resize', place); addEventListener('load', place);
+    // 12.12: on a phone the badge sat on top of the «Sert Kapak 2.900 TL» card and on the pages strip — it steps aside while they are on screen
+    const clear = () => {
+      const hide = ['#buy', '.thumbs', '.vthumbs'].some(sel => {
+        const n = document.querySelector(sel);
+        if (!n) return false;
+        const r = n.getBoundingClientRect();
+        return r.bottom > 40 && r.top < innerHeight - 30;
+      });
+      [fab, tag].forEach(el => el.classList.toggle('gift-off', hide));
+    };
+    const both = () => { place(); clear(); };
+    both(); addEventListener('scroll', both, { passive: true }); addEventListener('resize', both); addEventListener('load', both);
+    // the book page builds itself after load, so look again for a few seconds
+    const poll = setInterval(clear, 500); setTimeout(() => clearInterval(poll), 12000);
     const modal = document.createElement('div');
     modal.className = 'gift-modal'; modal.hidden = true; modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.setAttribute('aria-label', 'Hediyeni Kazı');
     modal.innerHTML = `<div class="gift-card">

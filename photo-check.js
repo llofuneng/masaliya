@@ -69,12 +69,14 @@ const score = (shapes, name) => (shapes.find(c => c.categoryName === name) || {}
    middle of the picture are checked, and the photo is taken.
    Returns { level: 'ok' | 'warn' | 'bad', messages: [...], blob } */
 export async function checkPhoto(file, slot, { extra = false } = {}) {
-  const bad = [], warn = [];
+  // 12.12: these used to block the order. Now nothing blocks except a file we cannot open:
+  // the visitor sees the advice and may send the photo anyway — we look at every photo before printing.
+  const bad = [], warn = [], codes = [];
   let src;
   try { src = await open(file); }
   catch (e) { return { level: 'bad', messages: ['Bu dosya açılamadı. Lütfen JPG ya da PNG bir fotoğraf seçin.'] }; }
   const W = src.width || src.naturalWidth, H = src.height || src.naturalHeight;
-  if (Math.min(W, H) < 600) bad.push('Fotoğrafın çözünürlüğü düşük. Telefonla çekilmiş orijinal fotoğrafı seçin.');
+  if (Math.min(W, H) < 600) { bad.push('Fotoğrafın çözünürlüğü düşük. Telefonla çekilmiş orijinal fotoğrafı seçin.'); codes.push('cozunurluk'); }
 
   const look = canvasOf(src, 1024);
   let found;
@@ -82,7 +84,7 @@ export async function checkPhoto(file, slot, { extra = false } = {}) {
   try { found = (await Promise.race([landmarker(), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 15000))])).detect(look); }
   catch (e) {
     // no face check on this device: take the photo, we look at every photo ourselves anyway
-    return { level: bad.length ? 'bad' : 'ok', messages: bad.length ? bad : ['Otomatik kontrol bu cihazda çalışmadı; fotoğrafı biz kontrol edeceğiz.'], blob: bad.length ? null : await upload(src) };
+    return { level: bad.length ? 'warn' : 'ok', messages: bad.length ? bad : ['Otomatik kontrol bu cihazda çalışmadı; fotoğrafı biz kontrol edeceğiz.'], codes: bad.length ? codes : ['kontrol_yok'], blob: await upload(src) };
   }
 
   const faces = (found.faceLandmarks || []).map((pts, i) => {
@@ -95,25 +97,25 @@ export async function checkPhoto(file, slot, { extra = false } = {}) {
   if (!faces.length && extra) {
     // no person here: a pet (or a face the finder missed); we look at every photo ourselves anyway
     const { light, sharp } = lightAndSharpness(look, { x0: .15, y0: .15, x1: .85, y1: .85 });
-    if (light < 40) bad.push('Fotoğraf çok karanlık. Daha aydınlık bir fotoğraf seçin.');
-    else if (light > 235) bad.push('Fotoğraf çok parlak, ayrıntılar kaybolmuş. Başka bir fotoğraf seçin.');
-    else if (sharp < 6) bad.push('Fotoğraf bulanık. Net bir fotoğraf seçin.');
+    if (light < 40) { bad.push('Fotoğraf çok karanlık. Daha aydınlık bir fotoğraf daha iyi olur.'); codes.push('karanlik'); }
+    else if (light > 235) { bad.push('Fotoğraf çok parlak, ayrıntılar kaybolmuş. Başka bir fotoğraf daha iyi olur.'); codes.push('parlak'); }
+    else if (sharp < 6) { bad.push('Fotoğraf bulanık. Net bir fotoğraf daha iyi olur.'); codes.push('bulanik'); }
     else if (sharp < 18) warn.push('Fotoğraf biraz bulanık görünüyor. Daha net bir fotoğraf daha iyi sonuç verir.');
   } else if (!faces.length) {
-    bad.push('Fotoğrafta yüz bulunamadı ya da yüz çok uzakta kaldı. Yüzün yakından ve net göründüğü bir fotoğraf seçin.');
+    bad.push('Fotoğrafta yüz bulunamadı ya da yüz çok uzakta kaldı. Yüzün yakından ve net göründüğü bir fotoğraf daha iyi olur.'); codes.push('yuz_yok');
   } else {
     const f = faces[0], b = f.box;
-    if (b.x0 < .005 || b.y0 < .005 || b.x1 > .995 || b.y1 > .995) bad.push('Yüzün bir kısmı fotoğrafın dışında kalmış. Yüzün tamamen göründüğü bir fotoğraf seçin.');
-    if (f.size < .12) bad.push(`Yüz çok küçük, ${extra ? 'kişi' : 'çocuk'} uzakta kalmış. Daha yakından çekilmiş bir fotoğraf seçin.`);
+    if (b.x0 < .005 || b.y0 < .005 || b.x1 > .995 || b.y1 > .995) { bad.push('Yüzün bir kısmı fotoğrafın dışında kalmış. Yüzün tamamen göründüğü bir fotoğraf daha iyi olur.'); codes.push('kenar'); }
+    if (f.size < .12) { bad.push(`Yüz çok küçük, ${extra ? 'kişi' : 'çocuk'} uzakta kalmış. Daha yakından çekilmiş bir fotoğraf daha iyi olur.`); codes.push('kucuk'); }
     else if (f.size < .2) warn.push('Yüz biraz küçük. Daha yakından çekilmiş bir fotoğraf daha iyi sonuç verir.');
     if (faces[1] && faces[1].size > f.size * .5) warn.push(`Fotoğrafta birden fazla kişi var. Mümkünse yalnızca ${extra ? 'bu kişinin' : 'kahramanın'} olduğu bir fotoğraf seçin.`);
 
     const { light, sharp } = lightAndSharpness(look, b);
-    if (light < 55) bad.push('Yüz çok karanlık. Daha aydınlık bir fotoğraf seçin.');
-    else if (light > 225) bad.push('Yüz çok parlak, ayrıntılar kaybolmuş. Başka bir fotoğraf seçin.');
+    if (light < 55) { bad.push('Yüz çok karanlık. Daha aydınlık bir fotoğraf daha iyi olur.'); codes.push('karanlik'); }
+    else if (light > 225) { bad.push('Yüz çok parlak, ayrıntılar kaybolmuş. Başka bir fotoğraf daha iyi olur.'); codes.push('parlak'); }
     else if (light < 75) warn.push('Fotoğraf biraz karanlık. Daha aydınlık bir fotoğraf daha iyi sonuç verir.');
     if (light < 55 || light > 225) { /* too dark or bright to judge sharpness */ }
-    else if (sharp < 8) bad.push('Fotoğraf bulanık. Yüzün net olduğu bir fotoğraf seçin.');
+    else if (sharp < 8) { bad.push('Fotoğraf bulanık. Yüzün net olduğu bir fotoğraf daha iyi olur.'); codes.push('bulanik'); }
     else if (sharp < 25) warn.push('Fotoğraf biraz bulanık görünüyor. Daha net bir fotoğraf daha iyi sonuç verir.');
 
     // how far the head is turned: where the nose tip sits between the two cheeks (0.5 = straight on)
@@ -126,6 +128,7 @@ export async function checkPhoto(file, slot, { extra = false } = {}) {
     if (score(f.shapes, 'eyeBlinkLeft') > .55 && score(f.shapes, 'eyeBlinkRight') > .55) warn.push('Gözler kapalı görünüyor.');
   }
 
-  if (bad.length) return { level: 'bad', messages: bad };
-  return { level: warn.length ? 'warn' : 'ok', messages: warn, blob: await upload(src) };
+  // the photo is always taken; what used to be a refusal is now advice with «Yine de bu fotoğrafı kullan»
+  if (bad.length) return { level: 'warn', messages: bad.concat(warn), codes, blob: await upload(src) };
+  return { level: warn.length ? 'warn' : 'ok', messages: warn, codes: warn.length ? ['tavsiye'] : [], blob: await upload(src) };
 }
