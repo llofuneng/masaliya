@@ -1297,10 +1297,9 @@ function renderSpecial() {
         ${box ? `<label class="gift-opt" for="gift-box">
           <input type="checkbox" id="gift-box">
           <span class="gift-art" aria-hidden="true">${GIFT_SVG}</span>
-          <span class="gift-text"><b>Hediye Kutusu</b><small>Kurdele, Masaliya mührü ve el yazısıyla not kartı</small></span>
+          <span class="gift-text"><b>Hediye Kutusu</b></span>   <!-- no caption here (15.12, her words «подпись под Hediye Kutusu убери») -->
           <span class="gift-price">+ ${fmt(box)}</span>
-        </label>
-        <label class="field" for="gift-note" id="gift-note-wrap" hidden>Not kartına ne yazalım?<textarea id="gift-note" rows="3" maxlength="240" autocomplete="off" data-lpignore="true" data-1p-ignore data-form-type="other"></textarea></label>` : ''}
+        </label>` : ''}   <!-- no note field here (15.12, her words «NOT KARTINA NE YAZALIM раздел убери») -->
         <div class="total"><span>Toplam <small>1 kitap · Türkiye içi kargo ücretsiz</small></span><strong id="oz-total">${fmt(info.price)}</strong></div>
         <span class="step">Teslimat adresi</span>
         <label class="field" for="c-name">Alıcının adı soyadı<input id="c-name" autocomplete="shipping name" maxlength="80"></label>
@@ -1331,10 +1330,10 @@ function renderSpecial() {
         <ul class="cs-trust"><li>Onayınız olmadan hiçbir şey basılmaz</li><li>Fotoğraflarınız teslimden sonra silinir</li><li><a href="${waLink()}"${WHATSAPP ? ' target="_blank" rel="noopener"' : ''}>Sorunuz mu var? WhatsApp’tan yazın</a></li></ul>
       </aside>
     </div>`;
-    const form = document.getElementById('pay'), gift = document.getElementById('gift-box'), noteWrap = document.getElementById('gift-note-wrap');
-    const keys = ['c-name', 'c-il', 'c-ilce', 'c-adres', 'c-posta', 'c-phone', 'c-email', 'gift-note'];
+    const form = document.getElementById('pay'), gift = document.getElementById('gift-box');
+    const keys = ['c-name', 'c-il', 'c-ilce', 'c-adres', 'c-posta', 'c-phone', 'c-email'];
     keys.forEach(k => { const el = document.getElementById(k); if (el && draft[k]) el.value = draft[k]; });
-    const total = () => { document.getElementById('oz-total').textContent = fmt(info.price + (gift && gift.checked ? box : 0)); if (noteWrap) noteWrap.hidden = !(gift && gift.checked); };
+    const total = () => { document.getElementById('oz-total').textContent = fmt(info.price + (gift && gift.checked ? box : 0)); };
     if (gift) { gift.checked = !!draft.gift; gift.addEventListener('change', () => { draft.gift = gift.checked; try { sessionStorage.setItem(OZ_DRAFT, JSON.stringify(draft)); } catch (e) {} total(); }); }
     total();
     form.addEventListener('input', e => { if (keys.includes(e.target.id)) { draft[e.target.id] = e.target.value; try { sessionStorage.setItem(OZ_DRAFT, JSON.stringify(draft)); } catch (err) {} } });
@@ -1360,7 +1359,7 @@ function renderSpecial() {
       btn.disabled = true; say('Ödeme sayfası hazırlanıyor…');
       try {
         const res = await fetch(ORDER_API + '/api/order', { method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ special: key, giftBox: !!(gift && gift.checked), giftNote: gift && gift.checked ? val('gift-note') : '', name, address, phone: cleanPhone, email: mail, consentTerms: true }) });
+          body: JSON.stringify({ special: key, giftBox: !!(gift && gift.checked), name, address, phone: cleanPhone, email: mail, consentTerms: true }) });
         const out = await res.json().catch(() => ({}));
         if (!res.ok || !out.url) throw new Error(out.error || 'Sipariş oluşturulamadı.');
         location.href = out.url;
