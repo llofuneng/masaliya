@@ -1264,6 +1264,114 @@ function renderCart() {
   if (location.hash === '#odeme') { const f = document.getElementById('pay'); if (f) { f.scrollIntoView({ block: 'center' }); document.getElementById('c-phone').focus({ preventScroll: true }); } }
 }
 
+/* ---------- A special order (15.12, her words: «такую же ссылку, как финальная на сайте… чтобы она заполнила все свои данные и нажала
+   «Оплатить»… и чтобы она упала в систему»): ozel.html?k=<key>, a story written for one customer, not in the catalogue. The order
+   server knows the book and its price (2.900 TL, no codes); here only the gift box (+300 TL) and the same delivery form as the cart,
+   then the Stripe page. The order joins the common list. ---------- */
+function renderSpecial() {
+  const root = document.getElementById('ozel');
+  if (!root) return;
+  const key = new URLSearchParams(location.search).get('k') || '';
+  const OZ_DRAFT = 'masaliya-ozel-' + key;
+  let draft = {};
+  try { draft = JSON.parse(sessionStorage.getItem(OZ_DRAFT)) || {}; } catch (e) {}
+  const stop = (text, paid) => {
+    const lede = document.querySelector('.page-head .lede'); if (lede) lede.hidden = true;
+    root.innerHTML = `<div class="panel oz-msg"><p>${esc(text)}</p>${paid ? '<a class="btn" href="siparis.html">Sipariş takibi</a>' : `<a class="btn" href="${waLink('Merhaba Masaliya, özel sipariş ödeme bağlantım açılmıyor.')}"${WHATSAPP ? ' target="_blank" rel="noopener"' : ''}>Bize yazın</a>`}</div>`;
+  };
+  root.innerHTML = '<p class="oz-wait">Yükleniyor…</p>';
+  fetch(ORDER_API + '/api/ozel?k=' + encodeURIComponent(key))
+    .then(r => r.json().catch(() => ({})))
+    .then(info => info && info.price ? show(info) : stop((info && info.error) || 'Bu ödeme bağlantısı geçerli değil ya da süresi dolmuş. Lütfen bize yazın.', info && info.paid))
+    .catch(() => stop('Sayfa şu anda yüklenemedi. Lütfen biraz sonra tekrar deneyin.'));
+
+  function show(info, msg) {
+    const box = info.giftBox || 0;
+    root.innerHTML = `<div class="cart-grid">
+      <ul class="cart-items"><li>
+        <img src="img/logo/masaliya-isaret-altin.png" alt="" class="oz-mark">
+        <div><b>${esc(info.title)}</b><small>Size özel masal · Sert kapak · size özel yazılıp resimlenen masal</small></div>
+        <span class="cart-price">${fmt(info.price)}</span></li>
+      </ul>
+      <form class="panel cart-pay" id="pay">
+        ${box ? `<label class="gift-opt" for="gift-box">
+          <input type="checkbox" id="gift-box">
+          <span class="gift-art" aria-hidden="true">${GIFT_SVG}</span>
+          <span class="gift-text"><b>Hediye Kutusu</b><small>Kurdele, Masaliya mührü ve el yazısıyla not kartı</small></span>
+          <span class="gift-price">+ ${fmt(box)}</span>
+        </label>
+        <label class="field" for="gift-note" id="gift-note-wrap" hidden>Not kartına ne yazalım?<textarea id="gift-note" rows="3" maxlength="240" autocomplete="off" data-lpignore="true" data-1p-ignore data-form-type="other"></textarea></label>` : ''}
+        <div class="total"><span>Toplam <small>1 kitap · Türkiye içi kargo ücretsiz</small></span><strong id="oz-total">${fmt(info.price)}</strong></div>
+        <span class="step">Teslimat adresi</span>
+        <label class="field" for="c-name">Alıcının adı soyadı<input id="c-name" autocomplete="shipping name" maxlength="80"></label>
+        <div class="field-row">
+          <label class="field" for="c-il">İl<input id="c-il" list="iller" autocomplete="shipping address-level1" maxlength="40"></label>
+          <label class="field" for="c-ilce">İlçe<input id="c-ilce" autocomplete="shipping address-level2" maxlength="40"></label>
+        </div>
+        <datalist id="iller">${ILLER.map(i => `<option value="${i}">`).join('')}</datalist>
+        <label class="field" for="c-adres">Açık adres<textarea id="c-adres" rows="3" autocomplete="shipping street-address" maxlength="300" placeholder="Mahalle, sokak, bina ve daire numarası"></textarea></label>
+        <label class="field" for="c-posta">Posta kodu (isteğe bağlı)<input id="c-posta" inputmode="numeric" autocomplete="shipping postal-code" maxlength="5"></label>
+        <span class="step">İletişim</span>
+        <label class="field" for="c-phone">Telefon<input id="c-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="05xx xxx xx xx"></label>
+        <label class="field" for="c-email">E-posta<input id="c-email" type="email" autocomplete="email" placeholder="ornek@mail.com"></label>
+        <label class="consent" for="ok-terms"><input type="checkbox" id="ok-terms"><span><a href="mesafeli-satis.html" target="_blank">Ön Bilgilendirme Formu</a>’nu ve <a href="mesafeli-satis.html#sozlesme" target="_blank">Mesafeli Satış Sözleşmesi</a>’ni okudum, onaylıyorum.</span></label>
+        <button class="btn" type="submit" id="pay-btn">Ödemeye geç</button>
+        <div class="secure-pay">
+          <span class="cards" aria-label="Visa, Mastercard, Apple Pay, Google Pay">${CARD_MARKS}</span>
+          <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4.5" y="10" width="15" height="11" rx="2" fill="currentColor"/></svg>Stripe ile güvenli ödeme · 3D Secure · Kart bilgileriniz bizde saklanmaz · Ödeme Türk lirası ile alınır</span>
+          <small class="fee-note">Bankanız ek işlem komisyonu uygularsa, farkı aynı gün iade ediyoruz.</small>
+        </div>
+        <p class="form-note" id="pay-note" aria-live="polite">${msg || ''}</p>
+      </form>
+      <aside class="cart-side">
+        <section class="cs-next"><h2>Sırada ne var?</h2>
+          <ol><li><b>Bugün</b><span>Ödemeniz alınır, masalınız çizilmeye başlar.</span></li>
+            <li><b>Yaklaşık 5 iş günü</b><span>Bütün sayfaların önizlemesi e-postanıza gelir.</span></li>
+            <li><b>Onayınızla</b><span>Baskı ve ücretsiz kargo</span></li></ol></section>
+        <ul class="cs-trust"><li>Onayınız olmadan hiçbir şey basılmaz</li><li>Fotoğraflarınız teslimden sonra silinir</li><li><a href="${waLink()}"${WHATSAPP ? ' target="_blank" rel="noopener"' : ''}>Sorunuz mu var? WhatsApp’tan yazın</a></li></ul>
+      </aside>
+    </div>`;
+    const form = document.getElementById('pay'), gift = document.getElementById('gift-box'), noteWrap = document.getElementById('gift-note-wrap');
+    const keys = ['c-name', 'c-il', 'c-ilce', 'c-adres', 'c-posta', 'c-phone', 'c-email', 'gift-note'];
+    keys.forEach(k => { const el = document.getElementById(k); if (el && draft[k]) el.value = draft[k]; });
+    const total = () => { document.getElementById('oz-total').textContent = fmt(info.price + (gift && gift.checked ? box : 0)); if (noteWrap) noteWrap.hidden = !(gift && gift.checked); };
+    if (gift) { gift.checked = !!draft.gift; gift.addEventListener('change', () => { draft.gift = gift.checked; try { sessionStorage.setItem(OZ_DRAFT, JSON.stringify(draft)); } catch (e) {} total(); }); }
+    total();
+    form.addEventListener('input', e => { if (keys.includes(e.target.id)) { draft[e.target.id] = e.target.value; try { sessionStorage.setItem(OZ_DRAFT, JSON.stringify(draft)); } catch (err) {} } });
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const note = document.getElementById('pay-note'), btn = document.getElementById('pay-btn');
+      const rawPhone = document.getElementById('c-phone').value.trim(), phone = rawPhone.replace(/\D/g, '');
+      const mail = document.getElementById('c-email').value.trim();
+      const say = (t, focus) => { note.textContent = t; if (focus) focus.focus(); };
+      const val = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+      const name = val('c-name'), address = { il: val('c-il'), ilce: val('c-ilce'), adres: val('c-adres'), posta: val('c-posta') };
+      if (name.length < 3 || !/\s/.test(name)) return say('Lütfen alıcının adını ve soyadını yazın.', document.getElementById('c-name'));
+      if (address.il.length < 3) return say('Lütfen ili yazın.', document.getElementById('c-il'));
+      if (address.ilce.length < 2) return say('Lütfen ilçeyi yazın.', document.getElementById('c-ilce'));
+      if (address.adres.length < 10) return say('Lütfen açık adresi mahalle, sokak, bina ve daire numarasıyla yazın.', document.getElementById('c-adres'));
+      if (address.posta && !/^\d{5}$/.test(address.posta)) return say('Posta kodu 5 rakamdan oluşur. Bilmiyorsanız boş bırakabilirsiniz.', document.getElementById('c-posta'));
+      // the same phone forms as the cart: 0532…, +90 532…, 0090 532… become 0532 123 45 67
+      const tr = phone.replace(/^(?:00)?90(?=0?\d{10}$)/, '').replace(/^0(?=\d{10}$)/, '');
+      const cleanPhone = tr.length === 10 ? `0${tr.slice(0, 3)} ${tr.slice(3, 6)} ${tr.slice(6, 8)} ${tr.slice(8)}` : /^\s*(\+|00)/.test(rawPhone) && phone.length >= 10 && phone.length <= 15 ? '+' + phone.replace(/^00/, '') : '';
+      if (!/^[\d\s().+\- ]+$/.test(rawPhone) || !cleanPhone) return say('Lütfen telefon numaranızı yalnızca rakamlarla yazın, örneğin 0532 123 45 67.', document.getElementById('c-phone'));
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return say('Lütfen geçerli bir e-posta adresi yazın.', document.getElementById('c-email'));
+      if (!document.getElementById('ok-terms').checked) return say('Devam etmek için Ön Bilgilendirme Formu’nu ve Mesafeli Satış Sözleşmesi’ni onaylayın.', document.getElementById('ok-terms'));
+      btn.disabled = true; say('Ödeme sayfası hazırlanıyor…');
+      try {
+        const res = await fetch(ORDER_API + '/api/order', { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ special: key, giftBox: !!(gift && gift.checked), giftNote: gift && gift.checked ? val('gift-note') : '', name, address, phone: cleanPhone, email: mail, consentTerms: true }) });
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok || !out.url) throw new Error(out.error || 'Sipariş oluşturulamadı.');
+        location.href = out.url;
+      } catch (err) {
+        btn.disabled = false; say(`${err.message} Lütfen tekrar deneyin; sorun sürerse bize yazın.`);
+      }
+    });
+    if (new URLSearchParams(location.search).get('odeme') === 'iptal' && !msg) document.getElementById('pay-note').textContent = 'Ödeme tamamlanmadı. Bilgileriniz duruyor; istediğiniz zaman tekrar deneyebilirsiniz.';
+  }
+}
+
 /* ---------- Product page helpers ---------- */
 const DATE_TR = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long' });   // made once (17.11)
 const trDate = d => DATE_TR.format(d);
@@ -1932,6 +2040,7 @@ function setupViewer(slides, onCover) {
 
 document.addEventListener('DOMContentLoaded', () => {
   if (document.body.dataset.page === 'sepet') renderCart();
+  if (document.body.dataset.page === 'ozel') renderSpecial();
   if (document.body.dataset.page === 'tesekkurler' && /siparis=MSL-/.test(location.search)) { cart.clear(); try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) {} }
   document.querySelectorAll('[data-aud]').forEach(el => { if (AUDIENCES[el.dataset.aud] && AUDIENCES[el.dataset.aud].hidden) el.remove(); });
   // data-sell="boyama yapboz": shown while at least one of them is on sale
@@ -2010,7 +2119,7 @@ const GIFT = { code: 'MASALRTK250', off: 250, until: '2026-12-20T23:59:59+03:00'
 (function giftSetup() {
   const run = () => {
     const page = document.body.dataset.page;
-    if (!GIFT || Date.now() > Date.parse(GIFT.until) || ['sepet', 'siparis', 'tesekkurler'].includes(page)) return;
+    if (!GIFT || Date.now() > Date.parse(GIFT.until) || ['sepet', 'siparis', 'tesekkurler', 'ozel'].includes(page)) return;   // ozel: a special order takes no codes (15.12)
     const KEY = 'masaliya-hediye';
     let st = {}; try { st = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
     const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };

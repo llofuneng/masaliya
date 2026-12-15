@@ -1728,3 +1728,10 @@ body[data-page="home"] .gift-tag { bottom: calc(128px + env(safe-area-inset-bott
 .gift-fab.gift-off, .gift-tag.gift-off { opacity: 0; transform: translateX(-150%); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .gift-fab, .gift-tag { transition: none; } }
 @media (prefers-reduced-motion: reduce) { .gift-fab svg .gift-box-ico { animation: none; } }
+
+/* a special order (15.12): ozel.html — the cart's own layout; the gold Masaliya mark where a cover would be */
+.cart-items img.oz-mark { object-fit: contain; padding: 10px; background: linear-gradient(170deg, var(--wood-2), var(--wood)); }
+.oz-msg { text-align: center; max-width: 560px; margin: 0 auto; }
+.oz-msg p { margin: 0 0 18px; }
+.oz-wait { text-align: center; color: var(--muted); }
+.cart-pay .gift-opt { margin-bottom: 14px; }

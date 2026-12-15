@@ -56,6 +56,7 @@ export default {
       if (req.method === 'OPTIONS') return cors(env, new Response(null, { status: 204 }));
       if (req.method === 'POST' && url.pathname === '/api/item') return cors(env, await addItem(req, env));
       if (req.method === 'POST' && url.pathname === '/api/order') return cors(env, await createOrder(req, env));
+      if (req.method === 'GET' && url.pathname === '/api/ozel') return cors(env, await specialInfo(url, env));
       if (req.method === 'POST' && url.pathname === '/api/kod') return cors(env, await checkCode(req, env));
       if (req.method === 'POST' && url.pathname === '/api/iz') return cors(env, await trackStep(req, env));
       if (req.method === 'POST' && url.pathname === '/api/hediye') return cors(env, await giftSignup(req, env));
@@ -139,10 +140,40 @@ async function addItem(req, env) {
 }
 const publicItem = it => ({ id: it.id, product: it.product, title: it.title, contents: it.contents, setName: it.setName, cover: it.cover, giftBox: it.giftBox, giftNote: it.giftNote, price: it.price, extras: it.extras || [] });
 const MAX_EXTRA = 2;
-// «2. kahraman: Ali (kardeşi) · 3. kahraman: Pamuk (kedisi)» — in the cart, on the payment page, in the mails (her words: not «extra», the 2nd and the 3rd hero)
+// \u00ab2. kahraman: Ali (karde\u015fi) \u00b7 3. kahraman: Pamuk (kedisi)\u00bb \u2014 in the cart, on the payment page, in the mails (her words: not \u00abextra\u00bb, the 2nd and the 3rd hero)
 const extraLine = xs => xs.map((x, k) => `${k + 2}. kahraman: ${x.name}${x.relation ? ` (${x.relation})` : ''}`).join(' \u00b7 ');
 // every photo kept for a book: the hero's three and the extra heroes' (deleting a key that is not there does nothing)
 const itemPhotos = dir => ['', ...Array.from({ length: MAX_EXTRA }, (_, k) => `ek${k + 1}-`)].flatMap(pre => [1, 2, 3].map(n => `${dir}/${pre}foto-${n}.jpg`));
+
+/* ---------- a special order (15.12, her words: \u00ab\u0442\u0430\u043a\u0443\u044e \u0436\u0435 \u0441\u0441\u044b\u043b\u043a\u0443, \u043a\u0430\u043a \u0444\u0438\u043d\u0430\u043b\u044c\u043d\u0430\u044f \u043d\u0430 \u0441\u0430\u0439\u0442\u0435\u2026 \u0447\u0442\u043e\u0431\u044b \u043e\u043d\u0430 \u0437\u0430\u043f\u043e\u043b\u043d\u0438\u043b\u0430 \u0432\u0441\u0435 \u0441\u0432\u043e\u0438 \u0434\u0430\u043d\u043d\u044b\u0435 \u0438
+   \u043d\u0430\u0436\u0430\u043b\u0430 \u00ab\u041e\u043f\u043b\u0430\u0442\u0438\u0442\u044c\u00bb\u2026 \u0438 \u0447\u0442\u043e\u0431\u044b \u043e\u043d\u0430 \u0443\u043f\u0430\u043b\u0430 \u0432 \u0441\u0438\u0441\u0442\u0435\u043c\u0443, \u0432 \u043e\u0431\u0449\u0443\u044e\u00bb): a story written for one customer, not in the catalogue. The page
+   masaliya.com/ozel.html?k=<key> shows the book, the gift box (+300 TL, her words \u00ab\u0432\u043e\u0437\u043c\u043e\u0436\u043d\u043e\u0441\u0442\u044c \u0434\u043e\u0431\u0430\u0432\u0438\u0442\u044c \u043f\u043e\u0434\u0430\u0440\u043e\u0447\u043d\u0443\u044e \u043a\u043e\u0440\u043e\u0431\u043a\u0443\u2026 \u0412\u0441\u0435\u00bb)
+   and the same delivery form as the cart; the order joins the common list. No promotion codes (her words \u00ab\u0441\u043a\u0438\u0434\u043a\u0438 \u043d\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0443\u044e\u0442\u00bb),
+   no photos (they came by message). A link works until it is paid once, or until its date. A new one: one more line here. ---------- */
+const SPECIAL = {
+  'gece-ile-gunes': { title: 'Mustiknur ve Serru\u015fcan \u00b7 Gece ile G\u00fcne\u015fin Masal\u0131', price: 2900, until: '2027-01-31T23:59:59+03:00' }
+};
+const SPECIAL_GONE = 'Bu \u00f6deme ba\u011flant\u0131s\u0131 ge\u00e7erli de\u011fil ya da s\u00fcresi dolmu\u015f. L\u00fctfen bize yaz\u0131n.';
+const SPECIAL_PAID = 'Bu sipari\u015fin \u00f6demesi al\u0131nd\u0131. Te\u015fekk\u00fcr ederiz!';
+const specialOf = k => { const s = Object.prototype.hasOwnProperty.call(SPECIAL, String(k)) ? SPECIAL[k] : null; return s && Date.now() <= Date.parse(s.until) ? s : null; };
+async function specialInfo(url, env) {
+  const k = url.searchParams.get('k') || '', s = specialOf(k);
+  if (!s) return json({ error: SPECIAL_GONE }, 404);
+  if (await getJson(env, `ozel/${k}.json`)) return json({ paid: true, error: SPECIAL_PAID }, 409);
+  return json({ title: s.title, price: s.price, giftBox: CATALOG.giftBox });
+}
+// the book of a special order, kept like a cart item (the clean-up, the paid mark and the order pages work as for any book)
+async function specialItem(env, key, s, giftBox, giftNote) {
+  const item = {
+    id: newId('KTP-', 8), status: 'sepette', created: new Date().toISOString(), product: 'ozel', special: key,
+    title: s.title, hero: '', about: '', cover: 'hard', pdf: false, set: 'tek', setName: 'Size \u00f6zel masal',
+    contents: 'Sert kapak \u00b7 size \u00f6zel yaz\u0131l\u0131p resimlenen masal', extras: [], noPhotos: true,
+    giftBox, giftNote: giftBox ? String(giftNote || '').slice(0, 240) : '', ships: true,
+    price: { set: s.price, giftBox: giftBox ? CATALOG.giftBox : 0, total: s.price + (giftBox ? CATALOG.giftBox : 0) }
+  };
+  await putJson(env, `items/${item.id}/kitap.json`, item);
+  return item;
+}
 
 /* ---------- the cart to the payment page ---------- */
 // the campaign: the second of every two hardcover books costs less (until the date in the catalogue): item id -> TL off
@@ -260,7 +291,11 @@ async function adminGift(url, env, req, asFile) {
 async function createOrder(req, env) {
   let o;
   try { o = await req.json(); } catch (e) { return json({ error: 'Sipari\u015f bilgileri okunamad\u0131.' }, 400); }
-  const ids = [...new Set(Array.isArray(o.items) ? o.items : [])].slice(0, MAX_ITEMS + 1);
+  // a special order (15.12): one book from the link masaliya.com/ozel.html?k=\u2026, without a cart
+  const sp = o.special ? specialOf(o.special) : null;
+  if (o.special && !sp) return json({ error: SPECIAL_GONE }, 400);
+  if (sp && await getJson(env, `ozel/${o.special}.json`)) return json({ error: SPECIAL_PAID }, 409);
+  const ids = sp ? ['ozel'] : [...new Set(Array.isArray(o.items) ? o.items : [])].slice(0, MAX_ITEMS + 1);
   const phone = String(o.phone || '').trim(), email = String(o.email || '').trim();
   if (!ids.length) return json({ error: 'Sepetiniz bo\u015f.' }, 400);
   if (ids.length > MAX_ITEMS) return json({ error: `Bir sipari\u015fte en fazla ${MAX_ITEMS} kitap olabilir.` }, 400);
@@ -269,8 +304,8 @@ async function createOrder(req, env) {
   if (o.consentTerms !== true) return json({ error: '\u00d6n Bilgilendirme Formu ve Mesafeli Sat\u0131\u015f S\u00f6zle\u015fmesi onay\u0131 eksik.' }, 400);
   const name = String(o.name || '').trim().slice(0, 80);
   if (name.length < 3) return json({ error: 'Ad soyad eksik.' }, 400);
-  const items = await Promise.all(ids.map(id => /^KTP-[A-Z0-9]{8}$/.test(id) ? getJson(env, `items/${id}/kitap.json`) : null));
-  const missing = ids.filter((id, i) => !items[i] || items[i].status === 'odendi');
+  const items = sp ? [await specialItem(env, o.special, sp, o.giftBox === true, o.giftNote)] : await Promise.all(ids.map(id => /^KTP-[A-Z0-9]{8}$/.test(id) ? getJson(env, `items/${id}/kitap.json`) : null));
+  const missing = sp ? [] : ids.filter((id, i) => !items[i] || items[i].status === 'odendi');
   if (missing.length) return json({ error: 'Sepetinizdeki baz\u0131 kitaplar\u0131n s\u00fcresi dolmu\u015f. L\u00fctfen onlar\u0131 yeniden ekleyin.', missing }, 409);
 
   const ships = items.some(it => it.ships);
@@ -297,7 +332,7 @@ async function createOrder(req, env) {
   const p = new URLSearchParams({
     mode: 'payment', locale: 'tr', client_reference_id: order.id, customer_email: email,
     success_url: `${site}/tesekkurler.html?siparis=${order.id}`,
-    cancel_url: `${site}/sepet.html?odeme=iptal`,
+    cancel_url: sp ? `${site}/ozel.html?k=${encodeURIComponent(o.special)}&odeme=iptal` : `${site}/sepet.html?odeme=iptal`,
     'metadata[siparis]': order.id, 'metadata[kitaplar]': summary.slice(0, 480), 'metadata[telefon]': phone,
     'payment_intent_data[description]': `${order.id} \u00b7 ${items.length} kitap \u00b7 ${summary}`.slice(0, 990),
     'payment_intent_data[metadata][siparis]': order.id
@@ -327,12 +362,12 @@ async function createOrder(req, env) {
   // in our cart comes with the order, is checked again here and goes to Stripe already applied; without one, a one-product order
   // still gets the code field on the payment page (Stripe allows one or the other). With two or more books the payment page has no
   // code field (a 100 % code would make the whole cart free there): the code goes into our cart.
-  if (o.promo) {
+  if (o.promo && !sp) {
     const pr = await findPromo(env, o.promo, items, total);
     if (pr.error) return json({ error: pr.error, promo: true }, 400);
     p.set('discounts[0][promotion_code]', pr.pc.id);
     order.promoCode = pr.pc.code; await saveOrder(env, order);
-  } else if (items.length === 1 && items[0].cover !== 'digital') p.set('allow_promotion_codes', 'true');   // no code field for a digital book
+  } else if (!sp && items.length === 1 && items[0].cover !== 'digital') p.set('allow_promotion_codes', 'true');   // a special order: no codes at all   // no code field for a digital book
   const session = await stripe(env, 'checkout/sessions', p);
   order.stripeSession = session.id;
   await saveOrder(env, order);
@@ -375,6 +410,7 @@ async function stripeEvent(req, env) {
     await Promise.all(order.items.map(async it => {
       const cur = await getJson(env, `items/${it.id}/kitap.json`);
       if (cur) await putJson(env, `items/${it.id}/kitap.json`, { ...cur, status: 'odendi', order: order.id });
+      if (it.special) await putJson(env, `ozel/${it.special}.json`, { order: order.id, paid: order.paid });   // its link is used up
     }));
     await mailOwner(env, order, new URL(req.url).origin);
     await mailCustomer(env, order, 'tasarim');
@@ -390,7 +426,7 @@ async function orderStatus(url, env) {
   if (!order || !order.items || !((key && key === await ctoken(env, order.id)) || (who && (who === order.contact.email.toLowerCase() || (digits(who).length === 10 && digits(who) === digits(order.contact.phone))))))
     return json({ error: 'Bu bilgilerle bir sipari\u015f bulunamad\u0131.' }, 404);
   const h = order.history || {}, k = await ctoken(env, order.id), api = new URL(url.origin);
-  const stages = order.status === 'odendi' ? stagesFor(order).map(st => ({ key: st, title: stageTitle(order, st), text: STAGES[st].text, date: h[st] || null })) : [];
+  const stages = order.status === 'odendi' ? stagesFor(order).map(st => ({ key: st, title: stageTitle(order, st), text: st === 'tasarim' && order.items.some(it => it.special) ? STAGES.tasarim.text.replace('3 i\u015f', 'yakla\u015f\u0131k 5 i\u015f') : STAGES[st].text, date: h[st] || null })) : [];
   const previews = order.items.flatMap(it => { const parts = partsOf(it); return parts.map(part => ({ part, files: partFiles(order, it, part) })).filter(x => x.files.length).map(({ part, files }) => ({
     title: parts.length > 1 ? `${it.title} \u00b7 ${PART_LABELS[part]}` : it.title,
     files: files.map(f => ({ name: f.name, pdf: f.type === 'pdf', url: `${api.origin}/api/onizleme/${order.id}/${f.file}?k=${k}` })) })); });
@@ -822,7 +858,7 @@ function orderHtml(o, origin, t) {
       <tr><th>Tutar</th><td>${it.price.total.toLocaleString('tr-TR')} TL</td></tr>
     </table>
     ${(it.extras || []).length ? `<h3>1. kahraman: ${esc(it.hero)}</h3>` : ''}
-    <div class="photos">${[1, 2, 3].map(n => { const src = `${origin}/admin/${o.id}/${it.id}/foto-${n}.jpg?t=${t}`; return `<a href="${src}"><img src="${src}" alt="${esc(it.hero)} \u00b7 foto\u011fraf ${n}"></a>`; }).join('')}</div>
+    ${it.noPhotos ? '<p><i>\u00d6zel sipari\u015f: foto\u011fraflar mesajla geldi.</i></p>' : `<div class="photos">${[1, 2, 3].map(n => { const src = `${origin}/admin/${o.id}/${it.id}/foto-${n}.jpg?t=${t}`; return `<a href="${src}"><img src="${src}" alt="${esc(it.hero)} \u00b7 foto\u011fraf ${n}"></a>`; }).join('')}</div>`}
     ${(it.extras || []).map((x, k) => `<h3>${k + 2}. kahraman: ${esc(x.name)}${x.relation ? ` \u00b7 ${esc(x.relation)}` : ''}</h3>
     <div class="photos">${[1, 2, 3].map(n => { const src = `${origin}/admin/${o.id}/${it.id}/ek${k + 1}-foto-${n}.jpg?t=${t}`; return `<a href="${src}"><img src="${src}" alt="${esc(x.name)} \u00b7 foto\u011fraf ${n}"></a>`; }).join('')}</div>`).join('')}`).join('');
   return `<h1>${o.id} \u00b7 ${stageLabel(o)} ${refundBadge(o)}</h1>
@@ -903,7 +939,7 @@ async function customerMail(env, o, stage, site, dl) {
   const SERIF = "Georgia,'Times New Roman',serif", SANS = 'Arial,Helvetica,sans-serif';
   const P = t => `<p style="margin:0 0 14px;font:15px/1.65 ${SANS};color:#4a3a33">${t}</p>`;
   const books = o.items.map(it => `<tr>
-      <td width="72" valign="top" style="padding:12px 14px 12px 0"><img src="${site}/img/t/${esc(it.product)}-temiz.jpg" width="64" alt="" style="display:block;width:64px;height:auto;border-radius:6px;border:1px solid #e6d3b3"></td>
+      ${it.special ? '' : `<td width="72" valign="top" style="padding:12px 14px 12px 0"><img src="${site}/img/t/${esc(it.product)}-temiz.jpg" width="64" alt="" style="display:block;width:64px;height:auto;border-radius:6px;border:1px solid #e6d3b3"></td>`}
       <td valign="middle" style="padding:12px 0;font:15px/1.4 ${SANS};color:#4a3a33"><div style="font:600 17px/1.3 ${SERIF};color:#6b1d2a">${esc(it.title)}</div><div style="margin-top:4px;font-size:13px;color:#8a7468">${esc(it.setName)} \u00b7 ${esc(it.contents)}${it.giftBox ? ' \u00b7 hediye kutusu' : ''}</div></td></tr>`).join('');
   const box = inner => `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:6px 0 18px;background:#fbf3e6;border:1px solid #ecdcc0;border-radius:10px"><tr><td style="padding:6px 18px">${inner}</td></tr></table>`;
   const order = box(`<table role="presentation" width="100%" cellspacing="0" cellpadding="0">${books}</table>
@@ -913,7 +949,7 @@ async function customerMail(env, o, stage, site, dl) {
   const refund = o.refund && o.refund.state === 'gerekmiyor' ? '' : o.refund && o.refund.state === 'yapildi' ? P(`${(o.refund.amount || o.amountPaid).toLocaleString('tr-TR')} TL kart\u0131n\u0131za iade edildi; bankan\u0131za g\u00f6re hesab\u0131n\u0131zda g\u00f6r\u00fcnmesi 5\u201310 i\u015f g\u00fcn\u00fc s\u00fcrebilir.`) : P('\u00d6demenizin iadesiyle ilgili size ayr\u0131ca bilgi verece\u011fiz.');
   const M = {
     tasarim: { s: 'Sipari\u015finiz al\u0131nd\u0131', t: 'Sipari\u015finiz al\u0131nd\u0131', pre: 'Te\u015fekk\u00fcr ederiz! Masal\u0131n\u0131z at\u00f6lyemizde haz\u0131rlanmaya ba\u015flad\u0131.',
-      body: P('Te\u015fekk\u00fcr ederiz! Masal\u0131n\u0131z at\u00f6lyemizde haz\u0131rlanmaya ba\u015flad\u0131.') + order + address + P(`${paid > 0 ? '\u00d6demeden sonra 3' : '3'} i\u015f g\u00fcn\u00fc i\u00e7inde b\u00fct\u00fcn sayfalar\u0131n \u00f6nizlemesini size g\u00f6nderece\u011fiz.`) + fee, cta: 'Sipari\u015finizi takip edin' },
+      body: P('Te\u015fekk\u00fcr ederiz! Masal\u0131n\u0131z at\u00f6lyemizde haz\u0131rlanmaya ba\u015flad\u0131.') + order + address + P(`${paid > 0 ? '\u00d6demeden sonra ' : ''}${o.items.some(it => it.special) ? 'yakla\u015f\u0131k 5' : '3'} i\u015f g\u00fcn\u00fc i\u00e7inde b\u00fct\u00fcn sayfalar\u0131n \u00f6nizlemesini size g\u00f6nderece\u011fiz.`) + fee, cta: 'Sipari\u015finizi takip edin' },
     onizleme: { s: '\u00d6nizlemeniz haz\u0131r', t: '\u00d6nizlemeniz haz\u0131r', pre: 'Kitab\u0131n\u0131z\u0131n b\u00fct\u00fcn sayfalar\u0131 sizi bekliyor.',
       body: P('Kitab\u0131n\u0131z\u0131n b\u00fct\u00fcn sayfalar\u0131 haz\u0131r. L\u00fctfen her sayfay\u0131 inceleyin: her \u015fey yolundaysa \u201cOnayl\u0131yorum\u201da, de\u011fi\u015ftirmek istedi\u011finiz bir \u015fey varsa \u201cD\u00fczeltme istiyorum\u201da bas\u0131n.'), cta: '\u00d6nizlemeyi a\u00e7\u0131n' },
     baski: { s: 'Kitab\u0131n\u0131z bask\u0131da', t: 'Kitab\u0131n\u0131z bask\u0131da', pre: 'Onay\u0131n\u0131z i\u00e7in te\u015fekk\u00fcrler, kitab\u0131n\u0131z bas\u0131l\u0131yor.',
@@ -1045,14 +1081,14 @@ async function validSignature(body, header, secret) {
 function photoList(o, t) {   // links on the page's own address, so the browser may read them
   const seen = new Set(), clean = s => String(s || '').replace(/[\/\\:*?"<>|\u0000-\u001f]/g, '').trim() || 'foto';
   const uniq = base => { let n = base, i = 2; while (seen.has(n)) n = `${base} (${i++})`; seen.add(n); return n; };
-  return o.items.flatMap((it, k) => {
+  return o.items.filter(it => !it.noPhotos).flatMap((it, k) => {
     const pre = o.items.length > 1 ? `${k + 1}. kitap - ` : '';
     return [[it.hero, ''], ...(it.extras || []).map((x, j) => [x.name, `ek${j + 1}-`])].flatMap(([who, ek]) =>
       [1, 2, 3].map(n => ({ u: `/admin/${o.id}/${it.id}/${ek}foto-${n}.jpg?t=${t}`, n: uniq(`${pre}${clean(who)}-${n}`) })));
   });
 }
-const photoCount = o => o.items.reduce((s, it) => s + 3 * (1 + (it.extras || []).length), 0);
-const zipButton = o => o.photosDeleted || !o.items ? '' : `<button type="button" class="zipdl" data-zip>\u2193 T\u00fcm foto\u011fraflar\u0131 indir \u00b7 ${photoCount(o)} foto\u011fraf (ZIP)</button>`;
+const photoCount = o => o.items.reduce((s, it) => s + (it.noPhotos ? 0 : 3 * (1 + (it.extras || []).length)), 0);
+const zipButton = o => o.photosDeleted || !o.items || !photoCount(o) ? '' : `<button type="button" class="zipdl" data-zip>\u2193 T\u00fcm foto\u011fraflar\u0131 indir \u00b7 ${photoCount(o)} foto\u011fraf (ZIP)</button>`;
 function zipScript(o, origin, t) {
   if (!zipButton(o)) return '';
   const data = JSON.stringify({ zip: `${o.id}-fotograflar.zip`, files: photoList(o, t) }).replace(/</g, '\\u003c');
