@@ -1325,7 +1325,7 @@ function renderSpecial() {
       <aside class="cart-side">
         <section class="cs-next"><h2>Sırada ne var?</h2>
           <ol><li><b>Bugün</b><span>Ödemeniz alınır, masalınız çizilmeye başlar.</span></li>
-            <li><b>Yaklaşık 5 iş günü</b><span>Bütün sayfaların önizlemesi e-postanıza gelir.</span></li>
+            <li><b>3 iş günü</b><span>Bütün sayfaların önizlemesi e-postanıza gelir.</span></li>
             <li><b>Onayınızla</b><span>Baskı ve ücretsiz kargo</span></li></ol></section>
         <ul class="cs-trust"><li>Onayınız olmadan hiçbir şey basılmaz</li><li>Fotoğraflarınız teslimden sonra silinir</li><li><a href="${waLink()}"${WHATSAPP ? ' target="_blank" rel="noopener"' : ''}>Sorunuz mu var? WhatsApp’tan yazın</a></li></ul>
       </aside>

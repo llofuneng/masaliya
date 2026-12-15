@@ -426,7 +426,7 @@ async function orderStatus(url, env) {
   if (!order || !order.items || !((key && key === await ctoken(env, order.id)) || (who && (who === order.contact.email.toLowerCase() || (digits(who).length === 10 && digits(who) === digits(order.contact.phone))))))
     return json({ error: 'Bu bilgilerle bir sipari\u015f bulunamad\u0131.' }, 404);
   const h = order.history || {}, k = await ctoken(env, order.id), api = new URL(url.origin);
-  const stages = order.status === 'odendi' ? stagesFor(order).map(st => ({ key: st, title: stageTitle(order, st), text: st === 'tasarim' && order.items.some(it => it.special) ? STAGES.tasarim.text.replace('3 i\u015f', 'yakla\u015f\u0131k 5 i\u015f') : STAGES[st].text, date: h[st] || null })) : [];
+  const stages = order.status === 'odendi' ? stagesFor(order).map(st => ({ key: st, title: stageTitle(order, st), text: STAGES[st].text, date: h[st] || null })) : [];
   const previews = order.items.flatMap(it => { const parts = partsOf(it); return parts.map(part => ({ part, files: partFiles(order, it, part) })).filter(x => x.files.length).map(({ part, files }) => ({
     title: parts.length > 1 ? `${it.title} \u00b7 ${PART_LABELS[part]}` : it.title,
     files: files.map(f => ({ name: f.name, pdf: f.type === 'pdf', url: `${api.origin}/api/onizleme/${order.id}/${f.file}?k=${k}` })) })); });
@@ -949,7 +949,7 @@ async function customerMail(env, o, stage, site, dl) {
   const refund = o.refund && o.refund.state === 'gerekmiyor' ? '' : o.refund && o.refund.state === 'yapildi' ? P(`${(o.refund.amount || o.amountPaid).toLocaleString('tr-TR')} TL kart\u0131n\u0131za iade edildi; bankan\u0131za g\u00f6re hesab\u0131n\u0131zda g\u00f6r\u00fcnmesi 5\u201310 i\u015f g\u00fcn\u00fc s\u00fcrebilir.`) : P('\u00d6demenizin iadesiyle ilgili size ayr\u0131ca bilgi verece\u011fiz.');
   const M = {
     tasarim: { s: 'Sipari\u015finiz al\u0131nd\u0131', t: 'Sipari\u015finiz al\u0131nd\u0131', pre: 'Te\u015fekk\u00fcr ederiz! Masal\u0131n\u0131z at\u00f6lyemizde haz\u0131rlanmaya ba\u015flad\u0131.',
-      body: P('Te\u015fekk\u00fcr ederiz! Masal\u0131n\u0131z at\u00f6lyemizde haz\u0131rlanmaya ba\u015flad\u0131.') + order + address + P(`${paid > 0 ? '\u00d6demeden sonra ' : ''}${o.items.some(it => it.special) ? 'yakla\u015f\u0131k 5' : '3'} i\u015f g\u00fcn\u00fc i\u00e7inde b\u00fct\u00fcn sayfalar\u0131n \u00f6nizlemesini size g\u00f6nderece\u011fiz.`) + fee, cta: 'Sipari\u015finizi takip edin' },
+      body: P('Te\u015fekk\u00fcr ederiz! Masal\u0131n\u0131z at\u00f6lyemizde haz\u0131rlanmaya ba\u015flad\u0131.') + order + address + P(`${paid > 0 ? '\u00d6demeden sonra 3' : '3'} i\u015f g\u00fcn\u00fc i\u00e7inde b\u00fct\u00fcn sayfalar\u0131n \u00f6nizlemesini size g\u00f6nderece\u011fiz.`) + fee, cta: 'Sipari\u015finizi takip edin' },
     onizleme: { s: '\u00d6nizlemeniz haz\u0131r', t: '\u00d6nizlemeniz haz\u0131r', pre: 'Kitab\u0131n\u0131z\u0131n b\u00fct\u00fcn sayfalar\u0131 sizi bekliyor.',
       body: P('Kitab\u0131n\u0131z\u0131n b\u00fct\u00fcn sayfalar\u0131 haz\u0131r. L\u00fctfen her sayfay\u0131 inceleyin: her \u015fey yolundaysa \u201cOnayl\u0131yorum\u201da, de\u011fi\u015ftirmek istedi\u011finiz bir \u015fey varsa \u201cD\u00fczeltme istiyorum\u201da bas\u0131n.'), cta: '\u00d6nizlemeyi a\u00e7\u0131n' },
     baski: { s: 'Kitab\u0131n\u0131z bask\u0131da', t: 'Kitab\u0131n\u0131z bask\u0131da', pre: 'Onay\u0131n\u0131z i\u00e7in te\u015fekk\u00fcrler, kitab\u0131n\u0131z bas\u0131l\u0131yor.',
