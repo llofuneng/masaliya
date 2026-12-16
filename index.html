@@ -7,7 +7,7 @@
 /* The home page goes without the 3D book (no three.js is loaded). And the campaign line gets its room before anything is drawn. */
 (function (d) {
   d.classList.add('lite');   // the home page shows the windows without the 3D book, for everyone
-  if (Date.now() <= Date.parse('2026-12-15T23:59:59+03:00')) d.classList.add('deal-on');   /* DEAL-UNTIL: kept in step by tools/build-pages.js */
+  if (Date.now() <= Date.parse('2026-12-20T23:59:59+03:00')) d.classList.add('deal-on');   /* DEAL-UNTIL: kept in step by tools/build-pages.js */
 })(document.documentElement);
 </script>
 <link rel="icon" href="img/favicon.png?v=2"><link rel="apple-touch-icon" href="img/logo/masaliya-favicon.png?v=2">
@@ -24,7 +24,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,400;1,600&family=Jost:wght@400;500;600&family=Fraunces:opsz,wght@9..144,700&display=swap">
-<link rel="stylesheet" href="site.css?v=202612151022">
+<link rel="stylesheet" href="site.css?v=202612161035">
 <style>
 /* Intro: one candlelit room. A jewel-red leather book with the gold-foil logo lies on the table.
    A tap on the book (or "Masalı Aç") opens it; three gold heroes grow out of the pages:
@@ -133,6 +133,20 @@
 /* The home page without the book: what we make first (the wine plate), then the three windows to choose from.
    (The 3D book is kept in this file but no longer shown: the 'lite' class is set for every visitor in the head.) */
 .doors-q { display: none; }
+/* 15.12, her words «Да, давай сделать макет новый первого экрана» + «Вариант B»: the first screen now sells —
+   three covers, the price, the delivery date and one gold button, instead of the bare doors */
+.hero-shop { display: none; }
+.lite .hero-shop { grid-row: 5; grid-column: 1; justify-self: center; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; padding-inline: 16px; --hc: 148px; }
+.lite .hs-books { position: relative; display: flex; justify-content: center; align-items: center; }
+.lite .hs-books img { display: block; width: calc(var(--hc) * .7); height: auto; border-radius: 3px; box-shadow: 0 18px 30px -12px rgba(0,0,0,.85), 0 0 0 1px rgba(226,181,107,.45); flex: none; }
+.lite .hs-books img:first-child { margin-right: calc(var(--hc) * -.2); transform: rotate(-8deg) translateY(7%); }
+.lite .hs-books img:last-child { margin-left: calc(var(--hc) * -.2); transform: rotate(8deg) translateY(7%); }
+.lite .hs-books img:nth-child(2) { width: var(--hc); position: relative; z-index: 3; }
+.lite .hs-price { margin: 8px 0 0; text-align: center; font: 600 1.3rem/1 var(--f-display); letter-spacing: .01em; color: var(--gold-pale); }
+.lite .hs-price small { display: block; margin-bottom: 4px; font: 500 var(--t-xs)/1 var(--f-body); letter-spacing: .14em; text-transform: uppercase; color: rgba(246,236,220,.72); }
+.lite .hs-eta { margin: 3px 0 0; text-align: center; font: 500 .86rem/1.35 var(--f-body); color: #f2dcb4; }
+.lite .hs-cta { display: flex; align-items: center; justify-content: center; width: min(300px, 100%); height: 46px; margin-top: 8px; border-radius: 7px; border: 1px solid rgba(255,243,214,.55); background: linear-gradient(180deg,#f8e6b8 0%,#e6bb6f 55%,#c9964c 100%); color: #3b1410; font: 600 .92rem/1 var(--f-body); letter-spacing: .1em; text-transform: uppercase; text-decoration: none; box-shadow: 0 10px 22px -10px rgba(0,0,0,.8); }
+.lite .hs-or { margin-top: 8px; font: 500 .68rem/1 var(--f-body); letter-spacing: .22em; text-transform: uppercase; color: rgba(246,236,220,.55); }
 .lite .intro { grid-template-rows: auto auto minmax(0, 1fr); --dw: min(calc((100vw - 64px) * .3), 230px, max(76px, calc((100svh - 520px) * .62))); }
 .lite .seal, .lite .hero-copy, .lite #book3d, .lite .loader { display: none; }
 .lite .intro-top { order: 0; } .lite .intro-bottom { order: 1; padding-block: clamp(8px, 2.2svh, 26px) 0; } .lite .stage-mid { order: 2; }
@@ -405,6 +419,40 @@
 }
 @keyframes sdNod { 0%, 100% { translate: 0 0; opacity: .55; } 50% { translate: 0 5px; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .lite .scroll-down::before, .lite .scroll-down::after { animation: none !important; opacity: .9; } }
+/* 15.12: the rows the question used to sit in are open again for the covers block; the windows are gone from the
+   first screen (her words «Окна Kız/Erkek на первом экране убираем»), so the covers can grow */
+.lite .intro { grid-template-rows: auto minmax(10px, .7fr) auto minmax(10px, .6fr) auto minmax(10px, .6fr) auto minmax(14px, .6fr); }
+.lite .doors, .lite .hs-or { display: none !important; }
+.lite .intro-top, .lite .doors, .lite .hero-shop, .lite .after-copy, .lite .intro .psy-seal, .lite .intro-bottom { grid-column: 1; }
+@media (max-width: 560px) {
+  .lite .intro { grid-template-rows: auto minmax(6px,.5fr) auto minmax(8px,.5fr) auto minmax(8px,.5fr) auto minmax(10px,.5fr);
+    --dw: clamp(76px, calc((100svh - 640px) * .40), 92px); }
+  .lite .hero-shop { --hc: clamp(130px, calc((100svh - 470px) * .46), 190px); }
+  .lite .hs-price { margin-top: 6px; font-size: 1.22rem; }
+  .lite .hs-cta { height: 44px; margin-top: 6px; }
+  .lite .hs-or { margin-top: 6px; }
+  .lite .after-copy .ac-title { font-size: 1.22rem; }
+  .lite .intro .psy-seal { width: 62px; height: 62px; margin: 2px auto 0; }
+}
+@media (max-width: 560px) and (max-height: 720px) {
+  .lite .intro { grid-template-rows: auto minmax(4px,.4fr) auto minmax(6px,.4fr) auto minmax(6px,.4fr) auto minmax(8px,.4fr);
+    --dw: clamp(58px, calc((100svh - 530px) * .36), 82px); }
+  .lite .hero-shop { --hc: clamp(104px, calc((100svh - 430px) * .42), 150px); }
+  .lite .intro .psy-seal { width: 52px; height: 52px; margin: 0 auto; }
+  .lite .after-copy .ac-title { font-size: 1.08rem; }
+  .lite .hs-price small { display: inline; margin: 0 7px 0 0; font-size: .6rem; }
+  .lite .hs-eta { font-size: .78rem; }
+  .lite .hs-cta { height: 40px; margin-top: 4px; }
+}
+@media (min-width: 1001px) {
+  .lite .hero-shop { --hc: clamp(150px, 22svh, 250px); gap: 2px; }
+  .lite .intro .psy-seal { width: clamp(52px, 6.6svh, 76px); height: clamp(52px, 6.6svh, 76px); margin: 2px auto 0; }
+  .lite .intro { --dw: min(18vw, 240px, max(92px, calc((100svh - 640px) * .55))); }
+  .lite .after-copy .ac-title { font-size: clamp(1.5rem, .7rem + 1.6svh, 2.1rem); }
+  .lite .hs-price { font-size: 1.5rem; }
+  .lite .hs-eta { font-size: .95rem; }
+  .lite .hs-cta { height: 52px; font-size: 1rem; }
+}
 </style>
 
 </head>
@@ -463,6 +511,17 @@
       <a class="btn ghost adults" href="yetiskinler.html" data-aud="yetiskin">Yetişkinler için</a>
     </div>
   </div>
+  <div class="hero-shop">
+    <div class="hs-books">
+      <img src="img/c/gokkusagi-unicornu-kapak.webp" data-src0="img/t/gokkusagi-unicornu-kapak.jpg" onerror="if(this.dataset.src0){this.src=this.dataset.src0;this.dataset.src0='';}" alt="Ada ve Gökkuşağı Unicornu kitabının kapağı" width="450" height="600" loading="eager" decoding="async">
+      <img src="img/c/noel-babaya-surpriz-kiz-kapak.webp" data-src0="img/t/noel-babaya-surpriz-kiz-kapak.jpg" onerror="if(this.dataset.src0){this.src=this.dataset.src0;this.dataset.src0='';}" alt="Lina ve Noel Baba'ya Sürpriz kitabının kapağı" width="450" height="600" fetchpriority="high" decoding="async">
+      <img src="img/c/buyuk-yaris-kapak.webp" data-src0="img/t/buyuk-yaris-kapak.jpg" onerror="if(this.dataset.src0){this.src=this.dataset.src0;this.dataset.src0='';}" alt="Poyraz ve Büyük Yarış kitabının kapağı" width="450" height="600" loading="eager" decoding="async">
+    </div>
+    <p class="hs-price"><small>Sert kapak · 24 sayfa</small>2.900 TL</p>
+    <p class="hs-eta"><i>✦</i> <span id="hs-eta">ücretsiz kargo</span></p>
+    <a class="hs-cta btn" href="#home-grid">Masallara bak</a>
+    <span class="hs-or">Kimin masalı?</span>
+  </div>
   <a class="scroll-down" href="#hb-title" aria-label="Masallarımıza in"><span>Masallarımız</span></a>   <!-- 17.11, her words: not a round arrow between the two windows; the phone's «Masallarımız» with its two nodding arrows, under the windows -->
 </section>
 
@@ -503,7 +562,7 @@
 </div></section>
 <footer id="site-foot"></footer>
 
-<script src="site.js?v=202612151022" defer></script>
+<script src="site.js?v=202612161035" defer></script>
 <script>
 // runs after the deferred three.js and site.js
 // the windows' drawing size: 512 wide, DOOR.H tall, the figure at scale DOOR.k (17.11, her «pencereleri yukarı uzatıp karakterleri büyütmek»)
@@ -581,7 +640,8 @@ addEventListener('DOMContentLoaded', () => {
     mode = 'logo'; intro.classList.add('no3d');
     if (document.documentElement.classList.contains('lite')) { intro.classList.add('lite'); done(); }   // no gold dust any more (17.11)
     // the fallback doors use the same artwork as the 3D heroes
-    document.querySelectorAll('[data-hero-img]').forEach(img => {
+    const doorsOff = (() => { const n = document.getElementById('doors'); return !n || getComputedStyle(n).display === 'none'; })();   // 15.12: the windows are off the first screen
+    if (!doorsOff) document.querySelectorAll('[data-hero-img]').forEach(img => {
       const h = HEROES[+img.dataset.heroImg];
       // encoded to a picture off the main thread (17.11, «hızlandırma»: toDataURL held the phone ~0.2 s); the light «picked» picture is drawn later, see pickedSrc
       const cv = drawHeroCard(h, 512, DOOR.H, false, 'all', DOOR.k);
@@ -638,7 +698,7 @@ addEventListener('DOMContentLoaded', () => {
     // prepared ahead: the light picture is encoded off the main thread (toBlob); a tap before that still draws it on the spot
     const prepPicked = img => { if (img.dataset.picked) return; const cv = drawHeroCard(HEROES[+img.dataset.heroImg], 512, DOOR.H, true, 'all', DOOR.k); if (cv.toBlob) cv.toBlob(b => { if (!img.dataset.picked) img.dataset.picked = URL.createObjectURL(b); }); else pickedSrc(img); };
     const prep = () => document.querySelectorAll('.lite a.door img[data-hero-img]').forEach((img, i) => setTimeout(() => idle(() => { prepPicked(img); idle(() => jumpLayers(img)); }), 900 + i * 500));
-    if (document.readyState === 'complete') prep(); else addEventListener('load', prep, { once: true });
+    if (!doorsOff) { if (document.readyState === 'complete') prep(); else addEventListener('load', prep, { once: true }); }
     // two different jumps (17.11): [ms, width, height] keys for the squash and stretch, the time in the air, the height
     // 17.11, her words «çok kısa olmuş… arasında bir şey»: between the first show (0.8 s) and the 0.2 s answer — about 0.45 s: the
     // girl's one hop on one foot (her other leg bent up and back, the wand's star flashing), the boy's crouch and leap (the sword's tip

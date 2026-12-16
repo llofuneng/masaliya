@@ -11,7 +11,8 @@ const SITE = 'https://masaliya.com';
 
 // read the catalogue straight from site.js
 const code = fs.readFileSync(path.join(ROOT, 'site.js'), 'utf8') + '\n;this.__cat = { SELL, PRODUCTS, AUDIENCES, TYPES, OCCASIONS, PRICES, ALL_SETS, GIFT_BOX_PRICE, FORMATS, PAIR_DEAL };';
-const ctx = { document: { addEventListener() {} }, location: {}, addEventListener() {} };
+// readyState 'loading' keeps site.js's on-load blocks (the gift window) from running here: they need a real document
+const ctx = { document: { addEventListener() {}, readyState: 'loading', body: { dataset: {} } }, location: {}, addEventListener() {} };
 vm.createContext(ctx);
 vm.runInContext(code, ctx);
 const { SELL, PRODUCTS, AUDIENCES, TYPES, OCCASIONS, PRICES, ALL_SETS, GIFT_BOX_PRICE, FORMATS, PAIR_DEAL } = ctx.__cat;

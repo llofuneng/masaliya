@@ -34,7 +34,7 @@ const PRICES = {
 /* Campaign: in one order, the second of every two hardcover books costs 2.000 TL (2.900 + 2.000 = 4.900 TL), until the end of
    15 Aralık 2026, Türkiye time. The order server gets the same rule from tools/build-pages.js and prices it itself;
    after the date both sides stop on their own. Set to null to stop it earlier (then rebuild and paste the worker). */
-const PAIR_DEAL = { off: 900, pct: 30, until: '2026-12-15T23:59:59+03:00', untilText: '15 Aralık' };
+const PAIR_DEAL = { off: 900, pct: 30, until: '2026-12-20T23:59:59+03:00', untilText: '20 Aralık' };   // 15.12, her words «Давай продлим до 20 декабря»
 // pct: how the campaign is described on the running line, in the cart and in SSS (16.11, her words «%30 indirim yazalım»,
 // «Sepet ve SSS'deki… yüzde olarak yazalım. TL olarak yazma»); 900 of 2.900 TL is 31%, so %30 is rounded down
 const pairOn = () => !!PAIR_DEAL && Date.now() <= Date.parse(PAIR_DEAL.until);
@@ -1382,6 +1382,9 @@ const etaRange = () => {
   a.setDate(a.getDate() + 2); b.setDate(b.getDate() + 4);
   return a.getMonth() === b.getMonth() ? `${a.getDate()}–${trDate(b)}` : `${trDate(a)} – ${trDate(b)}`;
 };
+// the date in the locative, for the first screen: Aralık'ta, Nisan'da, Eylül'de (15.12)
+const AY_DA = { 'Ocak': 'ta', 'Şubat': 'ta', 'Mart': 'ta', 'Nisan': 'da', 'Mayıs': 'ta', 'Haziran': 'da', 'Temmuz': 'da', 'Ağustos': 'ta', 'Eylül': 'de', 'Ekim': 'de', 'Kasım': 'da', 'Aralık': 'ta' };
+const etaAt = () => { const r = etaRange(); return `${r}'${AY_DA[r.split(' ').pop()] || 'da'} elinizde`; };
 const ETA = () => `<p class="eta">Sert kapak tahmini teslim: <b>${etaRange()}</b><small>Kargo ortalama 2–4 gün · tarih, önizleme onayınıza göre değişebilir</small></p>`;
 
 // a cover with the visitor's name set in place of the sample hero's name
@@ -2056,6 +2059,9 @@ document.addEventListener('DOMContentLoaded', () => {
   if (AUDIENCES[page]) renderCollection(page);
   if (page === 'urunler') dealRun();
   if (page === 'home') {
+    // 15.12: the covers block on the first screen says the delivery date
+    const hsEta = document.getElementById('hs-eta');
+    if (hsEta) hsEta.textContent = `${etaAt()} · ücretsiz kargo`;
     // the seal on the first screen is a button: it glides to the psychologist's strip at the bottom of the page
     const seal = document.querySelector('.psy-seal'), strip = document.getElementById('uzman-onayi');
     if (seal && strip) seal.addEventListener('click', e => {
@@ -2149,11 +2155,11 @@ const GIFT = { code: 'MASALRTK250', off: 250, until: '2026-12-20T23:59:59+03:00'
     // the place: above the girls' window, level with the seal, on the home page's first screen; else the bottom-left corner
     const door = document.querySelector('a.door[href="kizlar.html"] .door-art'), seal = document.querySelector('.psy-seal');
     const place = () => {
-      const up = page === 'home' && door && seal && scrollY < innerHeight * .55 && innerWidth < 1001;
+      const up = page === 'home' && seal && scrollY < innerHeight * .55 && innerWidth < 1001;   // 15.12: the windows are gone, the badge follows the seal
       [fab, tag].forEach(el => { el.classList.toggle('gift-abs', !!up); el.style.left = el.style.top = el.style.bottom = ''; });
       if (!up) { const r = fab.getBoundingClientRect(); tag.style.left = (r.right - 13) + 'px'; tag.style.top = (r.top - 9) + 'px'; /* the × at the badge's top-right corner, off the letters */ tag.style.bottom = 'auto'; return; }
-      const d = door.getBoundingClientRect(), s = seal.getBoundingClientRect();
-      const cx = Math.min(d.left + fab.offsetWidth / 2, s.left - fab.offsetWidth / 2 - 6) + scrollX, cy = s.top + s.height / 2 + scrollY;   // flush with the left edge of the girls' window (her «левее» 09.12), clear of the seal
+      const s = seal.getBoundingClientRect();
+      const cx = Math.min(32 + fab.offsetWidth / 2, s.left - fab.offsetWidth / 2 - 10) + scrollX, cy = s.top + s.height / 2 + scrollY;   // 15.12: near the left edge (her «чуть левее»), but off the gold frame («чтобы на рамку не заезжало»)
       fab.style.left = (cx - fab.offsetWidth / 2) + 'px'; fab.style.top = (cy - fab.offsetHeight / 2) + 'px';
       tag.style.left = (cx - fab.offsetWidth / 2 - 9) + 'px'; tag.style.top = (cy - fab.offsetHeight / 2 - 9) + 'px';   // the × at the top left (at the right it sat on the letters and the seal)
     };
