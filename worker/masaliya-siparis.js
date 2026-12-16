@@ -29,7 +29,7 @@ const PHOTO_DAYS = 30;   // photos are deleted this many days after the order is
 /* the steps of a paid order. Payment moves it to the first one by itself; the owner moves it on
    with the buttons on the order page (/admin/MSL-\u2026). */
 const STAGES = {
-  tasarim:  { admin: 'Tasar\u0131mda', title: 'Tasar\u0131mda', text: 'Resimleriniz haz\u0131rlan\u0131yor. \u00d6demeden sonra 3 i\u015f g\u00fcn\u00fc i\u00e7inde b\u00fct\u00fcn sayfalar\u0131n \u00f6nizlemesini g\u00f6nderece\u011fiz.' },
+  tasarim:  { admin: 'Tasar\u0131mda', title: 'Tasar\u0131mda', text: 'Resimleriniz haz\u0131rlan\u0131yor. \u00d6demeden sonra 3 g\u00fcn i\u00e7inde b\u00fct\u00fcn sayfalar\u0131n \u00f6nizlemesini g\u00f6nderece\u011fiz.' },
   onizleme: { admin: '\u00d6nizleme g\u00f6nderildi', title: '\u00d6nizleme onay\u0131n\u0131z\u0131 bekliyor', text: 'B\u00fct\u00fcn sayfalar\u0131 size g\u00f6nderdik. De\u011fi\u015ftirmek istedi\u011finiz bir \u015fey varsa bize yaz\u0131n; onay\u0131n\u0131zla devam ediyoruz.' },
   baski:    { admin: 'Bask\u0131da', title: 'Bask\u0131da', text: 'Onay\u0131n\u0131z i\u00e7in te\u015fekk\u00fcrler. Kitab\u0131n\u0131z 5 i\u015f g\u00fcn\u00fc i\u00e7inde bas\u0131l\u0131p kargoya verilir.' },
   kargo:    { admin: 'Kargoda', title: 'Kargoda', text: 'Kitab\u0131n\u0131z yola \u00e7\u0131kt\u0131.' },
@@ -949,7 +949,7 @@ async function customerMail(env, o, stage, site, dl) {
   const refund = o.refund && o.refund.state === 'gerekmiyor' ? '' : o.refund && o.refund.state === 'yapildi' ? P(`${(o.refund.amount || o.amountPaid).toLocaleString('tr-TR')} TL kart\u0131n\u0131za iade edildi; bankan\u0131za g\u00f6re hesab\u0131n\u0131zda g\u00f6r\u00fcnmesi 5\u201310 i\u015f g\u00fcn\u00fc s\u00fcrebilir.`) : P('\u00d6demenizin iadesiyle ilgili size ayr\u0131ca bilgi verece\u011fiz.');
   const M = {
     tasarim: { s: 'Sipari\u015finiz al\u0131nd\u0131', t: 'Sipari\u015finiz al\u0131nd\u0131', pre: 'Te\u015fekk\u00fcr ederiz! Masal\u0131n\u0131z at\u00f6lyemizde haz\u0131rlanmaya ba\u015flad\u0131.',
-      body: P('Te\u015fekk\u00fcr ederiz! Masal\u0131n\u0131z at\u00f6lyemizde haz\u0131rlanmaya ba\u015flad\u0131.') + order + address + P(`${paid > 0 ? '\u00d6demeden sonra 3' : '3'} i\u015f g\u00fcn\u00fc i\u00e7inde b\u00fct\u00fcn sayfalar\u0131n \u00f6nizlemesini size g\u00f6nderece\u011fiz.`) + fee, cta: 'Sipari\u015finizi takip edin' },
+      body: P('Te\u015fekk\u00fcr ederiz! Masal\u0131n\u0131z at\u00f6lyemizde haz\u0131rlanmaya ba\u015flad\u0131.') + order + address + P(`${paid > 0 ? '\u00d6demeden sonra 3' : '3'} g\u00fcn i\u00e7inde b\u00fct\u00fcn sayfalar\u0131n \u00f6nizlemesini size g\u00f6nderece\u011fiz.`) + fee, cta: 'Sipari\u015finizi takip edin' },
     onizleme: { s: '\u00d6nizlemeniz haz\u0131r', t: '\u00d6nizlemeniz haz\u0131r', pre: 'Kitab\u0131n\u0131z\u0131n b\u00fct\u00fcn sayfalar\u0131 sizi bekliyor.',
       body: P('Kitab\u0131n\u0131z\u0131n b\u00fct\u00fcn sayfalar\u0131 haz\u0131r. L\u00fctfen her sayfay\u0131 inceleyin: her \u015fey yolundaysa \u201cOnayl\u0131yorum\u201da, de\u011fi\u015ftirmek istedi\u011finiz bir \u015fey varsa \u201cD\u00fczeltme istiyorum\u201da bas\u0131n.'), cta: '\u00d6nizlemeyi a\u00e7\u0131n' },
     baski: { s: 'Kitab\u0131n\u0131z bask\u0131da', t: 'Kitab\u0131n\u0131z bask\u0131da', pre: 'Onay\u0131n\u0131z i\u00e7in te\u015fekk\u00fcrler, kitab\u0131n\u0131z bas\u0131l\u0131yor.',

@@ -1105,8 +1105,8 @@ function cartSide(items, hardN) {
   return `<aside class="cart-side">
     <section class="cs-next"><h2>Sırada ne var?</h2>
       <ol><li><b>Bugün</b><span>Ödemeniz alınır, fotoğraflarınız tasarımcımıza ulaşır.</span></li>
-        <li><b>3 iş günü</b><span>Bütün sayfaların önizlemesi e-postanıza gelir.</span></li>
-        <li><b>Onayınızla <span class="cs-eta">(tahmini teslim ${etaRange()})</span></b><span>Baskı ve ücretsiz kargo</span></li></ol></section>
+        <li><b>3 gün</b><span>Bütün sayfaların önizlemesi e-postanıza gelir.</span></li>
+        <li><b>Onayınızla <span class="cs-eta">(tahminen ${shipAt()} kargoda)</span></b><span>Baskı ve ücretsiz kargo</span></li></ol></section>
     ${picks.length ? `<section class="cs-more"><h2>Bir masal daha ekleyin</h2>${deal}
       <div class="cs-picks">${picks.map(p => `<a class="cs-pick" href="${productHref(p)}"><img src="${thumb(p.img)}" alt="" loading="lazy"><span>${esc((p.pre ? p.pre + ' ' : '') + (p.hero ? p.hero + ' ' : '') + p.title)}</span></a>`).join('')}</div></section>` : ''}
     <ul class="cs-trust"><li>Uzman Psikolog onaylı masallar</li><li>Fotoğraflarınız teslimden sonra silinir</li><li><a href="${waLink()}"${WHATSAPP ? ' target="_blank" rel="noopener"' : ''}>Sorunuz mu var? WhatsApp’tan yazın</a></li></ul>
@@ -1325,7 +1325,7 @@ function renderSpecial() {
       <aside class="cart-side">
         <section class="cs-next"><h2>Sırada ne var?</h2>
           <ol><li><b>Bugün</b><span>Ödemeniz alınır, masalınız çizilmeye başlar.</span></li>
-            <li><b>3 iş günü</b><span>Bütün sayfaların önizlemesi e-postanıza gelir.</span></li>
+            <li><b>3 gün</b><span>Bütün sayfaların önizlemesi e-postanıza gelir.</span></li>
             <li><b>Onayınızla</b><span>Baskı ve ücretsiz kargo</span></li></ol></section>
         <ul class="cs-trust"><li>Onayınız olmadan hiçbir şey basılmaz</li><li>Fotoğraflarınız teslimden sonra silinir</li><li><a href="${waLink()}"${WHATSAPP ? ' target="_blank" rel="noopener"' : ''}>Sorunuz mu var? WhatsApp’tan yazın</a></li></ul>
       </aside>
@@ -1376,16 +1376,16 @@ const DATE_TR = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long'
 const trDate = d => DATE_TR.format(d);
 // n working days from today, skipping Saturdays and Sundays
 const inWorkDays = n => { const d = new Date(); while (n > 0) { d.setDate(d.getDate() + 1); if (d.getDay() % 6) n--; } return d; };
-// printed book at the door: 3 working days design + 5 printing, then 2–4 calendar days with the courier
-const etaRange = () => {
-  const ship = inWorkDays(8), a = new Date(ship), b = new Date(ship);
-  a.setDate(a.getDate() + 2); b.setDate(b.getDate() + 4);
-  return a.getMonth() === b.getMonth() ? `${a.getDate()}–${trDate(b)}` : `${trDate(a)} – ${trDate(b)}`;
-};
-// the date in the locative, for the first screen: Aralık'ta, Nisan'da, Eylül'de (15.12)
+const inDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return d; };
+// 16.12, her words «дизайн 3 дня обычных, 5 рабочих дней печать»: 3 calendar days of design, then 5 working days of printing
+const shipDay = () => { const d = inDays(3); let n = 5; while (n > 0) { d.setDate(d.getDate() + 1); if (d.getDay() % 6) n--; } return d; };
+// the date in the locative: Aralık'ta, Nisan'da, Eylül'de (15.12)
 const AY_DA = { 'Ocak': 'ta', 'Şubat': 'ta', 'Mart': 'ta', 'Nisan': 'da', 'Mayıs': 'ta', 'Haziran': 'da', 'Temmuz': 'da', 'Ağustos': 'ta', 'Eylül': 'de', 'Ekim': 'de', 'Kasım': 'da', 'Aralık': 'ta' };
-const etaAt = () => { const r = etaRange(); return `${r}'${AY_DA[r.split(' ').pop()] || 'da'} elinizde`; };
-const ETA = () => `<p class="eta">Sert kapak tahmini teslim: <b>${etaRange()}</b><small>Kargo ortalama 2–4 gün · tarih, önizleme onayınıza göre değişebilir</small></p>`;
+// 16.12, her words «не пиши, к какой дате будет доставлено, т. к. этого мы не знаем»: we promise the day the parcel
+// leaves us, not the day it arrives — the courier's own days are not ours to promise
+const shipAt = () => { const d = trDate(shipDay()); return `${d}'${AY_DA[d.split(' ').pop()] || 'da'}`; };
+const etaAt = () => `${shipAt()} yola çıkıyor`;
+const ETA = () => `<p class="eta">Sert kapak: <b>${shipAt()} kargoya veriyoruz</b><small>Kargo süresi firmaya göre değişir · tarih, önizleme onayınıza göre değişebilir</small></p>`;
 
 // a cover with the visitor's name set in place of the sample hero's name
 const COVER_FONTS = { sans: '"Nunito", "Arial Rounded MT Bold", sans-serif', script: '"Great Vibes", "Snell Roundhand", cursive', sub: '"Lora", Georgia, serif' };
@@ -1586,7 +1586,7 @@ function renderProduct() {
         </label>
         <label class="field" for="gift-note" id="gift-note-wrap" hidden>Not kartına ne yazalım?<textarea id="gift-note" name="note-search" rows="3" maxlength="240" autocomplete="off" data-lpignore="true" data-1p-ignore data-form-type="other" placeholder="Sevgili Elif’e, ilk masalı olsun diye…"></textarea></label>
         <div class="total"><span>Toplam <small>Türkiye içi kargo ücretsiz</small></span><strong id="total"></strong></div>
-        ${p.type === 'kitap' ? `<div id="eta-hard">${ETA()}</div><p class="eta" id="eta-digital" hidden>Dijital kitap: <b>3 iş günü içinde</b> e-postanıza gelir<small>Önizlemeyi onayladığınızda PDF hemen gönderilir</small></p>` : ''}
+        ${p.type === 'kitap' ? `<div id="eta-hard">${ETA()}</div><p class="eta" id="eta-digital" hidden>Dijital kitap: <b>3 gün içinde</b> e-postanıza gelir<small>Önizlemeyi onayladığınızda PDF hemen gönderilir</small></p>` : ''}
         <label class="consent" for="ok-kvkk"><input type="checkbox" id="ok-kvkk"><span>Fotoğrafların bu kitap için işlenmesine ve aktarılmasına, <a href="kvkk.html#acik-riza" target="_blank">KVKK Aydınlatma Metni</a> kapsamında açık rıza veriyorum.</span></label>   <!-- 17.11: shorter (the subject, the purpose, processing and transfer, the notice and «açık rıza» all kept), back down just before the order buttons -->
         <div class="buy-actions">
           <button class="btn ghost" type="submit" value="sepet" id="cart-btn">Sepete ekle</button>
@@ -1632,9 +1632,9 @@ function renderProduct() {
         <div><dt>Boyut</dt><dd>${p.type === 'kitap' ? '21 × 28 cm' : 'A4 · 21 × 29,7 cm'}</dd></div>
         ${content ? `<div><dt>İçerik</dt><dd>${content}</dd></div>` : ''}
         ${p.type === 'kitap' ? '<div><dt>Cilt</dt><dd>Sert kapak, sayfalar düz açılır</dd></div><div><dt>Kâğıt</dt><dd>Fujifilm fotoğraf kâğıdı</dd></div>' : ''}
-        <div><dt>Tasarım</dt><dd>3 iş günü · Önizleme en geç ${trDate(inWorkDays(3))}</dd></div>
+        <div><dt>Tasarım</dt><dd>3 gün · Önizleme en geç ${trDate(inDays(3))}</dd></div>
         <div><dt>Baskı</dt><dd>Onayınızdan sonra 5 iş günü · Ücretsiz kargo</dd></div>
-        ${p.type === 'kitap' ? `<div><dt>Teslim</dt><dd>Tahmini ${etaRange()} · kargo ortalama 2–4 gün</dd></div>` : ''}
+        ${p.type === 'kitap' ? `<div><dt>Kargo</dt><dd>Tahminen ${shipAt()} kargoda · ücretsiz</dd></div>` : ''}
         <div><dt>Gönderim</dt><dd>Yalnızca Türkiye içi</dd></div>
       </dl>` : '';
     root.innerHTML = `<div class="product">
