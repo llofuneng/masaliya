@@ -43,6 +43,10 @@ const paidSum = o => typeof o.amountPaid === 'number' ? o.amountPaid : o.price.t
 const promoNote = o => o.promoCode ? ' \u00b7 promosyon kodu ' + esc(o.promoCode) + (o.discountUsed ? ' (\u2212' + o.discountUsed.toLocaleString('tr-TR') + ' TL)' : '') : '';
 const stagesFor = o => o.ships ? ['tasarim', 'onizleme', 'baski', 'kargo', 'teslim'] : ['tasarim', 'onizleme', 'teslim'];
 const MAX_PREVIEW = 25 * 1024 * 1024, PREVIEW_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
+// the e-book (18.12, her \u00abPDF + EPUB, \u0447\u0442\u043e\u0431\u044b \u0432 \u043f\u0438\u0441\u044c\u043c\u0435 \u043e\u0442\u043f\u0440\u0430\u0432\u043b\u044f\u043b\u0438\u0441\u044c \u043e\u0431\u0430 \u0444\u0430\u0439\u043b\u0430\u00bb): one EPUB per book, uploaded on its own (it does not
+// touch the preview or the customer's approval) and sent with the PDF in the digital delivery mail
+const EBOOK_TYPE = 'application/epub+zip';
+const ebookOf = (o, it) => (o.ebooks || {})[it.id] || null;
 // each part of a book's set gets its own preview: the book, the coloring book, the puzzle
 const PART_LABELS = { kitap: 'Kitap', boyama: 'Boyama kitab\u0131', yapboz: 'Ah\u015fap puzzle' };
 const partsOf = it => ['kitap', ...((CATALOG.sets.find(s => s.id === it.set) || { items: [] }).items.map(([p]) => p))];
@@ -65,7 +69,7 @@ export default {
       if (req.method === 'GET' && url.pathname === '/api/status') return cors(env, await orderStatus(url, env));
       if (req.method === 'POST' && url.pathname === '/api/onay') return cors(env, await customerReview(req, url, env));
       if (req.method === 'POST' && url.pathname === '/api/iptal') return cors(env, await customerCancel(req, env));
-      const pv = url.pathname.match(/^\/api\/onizleme\/(MSL-[A-Z0-9]{6})\/([A-Za-z0-9-]+\.(?:jpg|png|webp|pdf))$/);
+      const pv = url.pathname.match(/^\/api\/onizleme\/(MSL-[A-Z0-9]{6})\/([A-Za-z0-9-]+\.(?:jpg|png|webp|pdf|epub))$/);
       if (req.method === 'GET' && pv) return await previewFile(pv[1], pv[2], url, env);
       if (req.method === 'GET' && url.pathname === '/admin') return await adminList(url, env, req);
       if (req.method === 'GET' && url.pathname === '/admin/istatistik') return await adminStats(url, env, req);
@@ -85,6 +89,8 @@ export default {
       if (req.method === 'POST' && cx) return await cancelOrder(cx[1], cx[2], url, env);
       const up = url.pathname.match(/^\/admin\/(MSL-[A-Z0-9]{6})\/onizleme$/);
       if (req.method === 'POST' && up) return await uploadPreview(up[1], req, url, env);
+      const eb = url.pathname.match(/^\/admin\/(MSL-[A-Z0-9]{6})\/ekitap$/);
+      if (req.method === 'POST' && eb) return await uploadEbook(eb[1], req, url, env);
       return new Response('Not found', { status: 404 });
     } catch (err) {
       console.log('error', err && err.stack || err);
@@ -468,11 +474,14 @@ async function previewFile(id, file, url, env) {
   const o = await loadOrder(env, id);
   const k = url.searchParams.get('k'), t = url.searchParams.get('t');
   if (!o || !((k && k === await ctoken(env, id)) || (t && t === await token(env, id)))) return new Response('Bulunamad\u0131', { status: 404 });
-  const f = Object.values(o.previews || {}).flat().find(x => x.file === file);
+  const f = [...Object.values(o.previews || {}).flat(), ...Object.values(o.ebooks || {})].find(x => x.file === file);
   const obj = f && await env.PHOTOS.get(`orders/${id}/onizleme/${file}`);
   if (!obj) return new Response('Bulunamad\u0131', { status: 404 });
-  const type = Object.keys(PREVIEW_TYPES).find(m => PREVIEW_TYPES[m] === f.type);
-  return new Response(obj.body, { headers: { 'content-type': type, 'cache-control': 'private, max-age=3600', 'content-disposition': `inline; filename="${id}-${file}"`, 'access-control-allow-origin': env.SITE_URL || 'https://masaliya.com' } });
+  const epub = f.type === 'epub';
+  const type = epub ? EBOOK_TYPE : Object.keys(PREVIEW_TYPES).find(m => PREVIEW_TYPES[m] === f.type);
+  // the e-book is a download (a phone hands it to its books app); its own name, ASCII and UTF-8
+  const disp = epub ? `attachment; filename="${(f.name || file).replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '')}"; filename*=UTF-8''${encodeURIComponent(f.name || file)}` : `inline; filename="${id}-${file}"`;
+  return new Response(obj.body, { headers: { 'content-type': type, 'cache-control': 'private, max-age=3600', 'content-disposition': disp, 'access-control-allow-origin': env.SITE_URL || 'https://masaliya.com' } });
 }
 
 /* the owner uploads the preview pages of each book: a new upload for a book replaces its earlier pages */
@@ -512,6 +521,33 @@ async function uploadPreview(id, req, url, env) {
   await saveOrder(env, o);
   await mailCustomer(env, o, 'onizleme');
   return Response.redirect(`${url.origin}/admin/${id}?t=${t}&adim=onizleme&gonderildi=${added}`, 303);
+}
+
+/* the owner uploads the e-book (EPUB) of each book: kept apart from the preview, so the approval and the stage stay
+   as they are and the customer gets no mail now; it goes with the PDF when the digital book is sent */
+async function uploadEbook(id, req, url, env) {
+  const t = url.searchParams.get('t');
+  if (t !== await token(env, id)) return new Response('Giri\u015f yetkisi yok', { status: 401 });
+  const o = await loadOrder(env, id);
+  if (!o || !o.items || o.status !== 'odendi') return new Response('Sipari\u015f bulunamad\u0131', { status: 404 });
+  const back = note => Response.redirect(`${url.origin}/admin/${id}?t=${t}&adim=${o.stage === 'teslim' ? 'teslim' : 'onizleme'}${note ? '&not=' + encodeURIComponent(note) : ''}`, 303);
+  const form = await req.formData();
+  const ebooks = { ...(o.ebooks || {}) };
+  let added = 0;
+  for (const it of o.items) {
+    const f = form.get(`e-${it.id}`);
+    if (!f || typeof f === 'string' || !f.size) continue;
+    if (!/\.epub$/i.test(f.name) || f.size > MAX_PREVIEW) return back('Yaln\u0131zca EPUB dosyas\u0131 (.epub), en fazla 25 MB.');
+    if (ebooks[it.id]) await env.PHOTOS.delete(`orders/${id}/onizleme/${ebooks[it.id].file}`);
+    const file = `${it.id}-ekitap-${Date.now().toString(36)}.epub`;
+    await env.PHOTOS.put(`orders/${id}/onizleme/${file}`, f.stream(), { httpMetadata: { contentType: EBOOK_TYPE } });
+    ebooks[it.id] = { file, name: f.name.slice(0, 80), type: 'epub', size: f.size };
+    added++;
+  }
+  if (!added) return back('EPUB dosyas\u0131 se\u00e7ilmedi.');
+  o.ebooks = ebooks;
+  await saveOrder(env, o);
+  return back('E-kitap (EPUB) y\u00fcklendi. Dijital kitab\u0131 g\u00f6nderince PDF ile birlikte e-postaya eklenir.');
 }
 
 /* ---------- owner pages: all orders, and one order with its photos ---------- */
@@ -723,10 +759,14 @@ async function workflow(o, t, origin, env, view, note) {
         <button class="next">${r ? 'Yeni \u00f6nizlemeyi m\u00fc\u015fteriye g\u00f6nder' : '\u00d6nizlemeyi m\u00fc\u015fteriye g\u00f6nder'}</button>
         <small>G\u00f6nderince sipari\u015f \u201c\u00d6nizleme\u201d a\u015famas\u0131na ge\u00e7er, m\u00fc\u015fteri sayfalar\u0131n\u0131 g\u00f6r\u00fcr ve onaylar ya da d\u00fczeltme ister. Kitap, boyama kitab\u0131 ve yapboz ayr\u0131 ayr\u0131 y\u00fcklenebilir; dosyalar ad s\u0131ras\u0131yla g\u00f6sterilir (01-kapak.jpg, 02-sayfa.jpg \u2026).</small>
       </form>
+      ${o.ships ? '' : `<form method="post" enctype="multipart/form-data" action="/admin/${o.id}/ekitap?t=${t}" class="pv-form">${o.items.map(it => { const e = ebookOf(o, it); return `<div class="pv-book"><b>${esc(it.title)}</b> <small>E-kitap (EPUB)</small>${e ? `<div class="pv-files"><a class="pdf" href="${origin}/api/onizleme/${o.id}/${e.file}?t=${t}">EPUB \u00b7 ${esc(e.name)}</a></div>` : ''}
+        <label>${e ? 'Yeni EPUB se\u00e7in (eskisinin yerine ge\u00e7er)' : 'EPUB dosyas\u0131n\u0131 se\u00e7in'}<input type="file" name="e-${it.id}" accept=".epub,application/epub+zip"></label></div>`; }).join('')}
+        <button class="upload">E-kitab\u0131 y\u00fckle</button>
+        <small>EPUB \u00f6nizlemeyi ve m\u00fc\u015fterinin onay\u0131n\u0131 de\u011fi\u015ftirmez, m\u00fc\u015fteriye \u015fimdi e-posta gitmez. Dijital kitab\u0131 g\u00f6nderince PDF ile birlikte e-postaya eklenir.</small></form>`}
       ${r ? `<label class="link">M\u00fc\u015fterinin \u00f6nizleme linki (WhatsApp\u2019tan da g\u00f6nderebilirsiniz)<input readonly value="${link}" onclick="this.select()"></label>` : ''}
       ${r ? (o.ships
         ? go('baski', 'Bask\u0131ya g\u00f6nder \u2192', approved ? '' : ` onsubmit="return confirm('M\u00fc\u015fteri \u00f6nizlemeyi hen\u00fcz onaylamad\u0131. Yine de bask\u0131ya g\u00f6nderilsin mi?')"`)
-        : go('teslim', 'Dijital kitab\u0131 m\u00fc\u015fteriye g\u00f6nder \u2192', approved ? '' : ` onsubmit="return confirm('M\u00fc\u015fteri \u00f6nizlemeyi hen\u00fcz onaylamad\u0131. Yine de dijital kitap g\u00f6nderilsin mi?')"`) + `<small>${Object.values(o.previews || {}).flat().some(f => f.type === 'pdf') ? 'M\u00fc\u015fteriye masaliya.com adresinden e-posta gider: y\u00fckledi\u011finiz PDF ekte ve indirme ba\u011flant\u0131s\u0131 olarak.' : 'Y\u00fcklenen PDF yok: e-postada dosya olmaz. \u00d6nce kitab\u0131n PDF\u2019ini y\u00fckleyin.'}</small>`) : ''}`;
+        : go('teslim', 'Dijital kitab\u0131 m\u00fc\u015fteriye g\u00f6nder \u2192', approved ? '' : ` onsubmit="return confirm('M\u00fc\u015fteri \u00f6nizlemeyi hen\u00fcz onaylamad\u0131. Yine de dijital kitap g\u00f6nderilsin mi?')"`) + `<small>${Object.values(o.previews || {}).flat().some(f => f.type === 'pdf') ? `M\u00fc\u015fteriye masaliya.com adresinden e-posta gider: y\u00fckledi\u011finiz PDF${Object.keys(o.ebooks || {}).length ? ' ve e-kitap (EPUB)' : ''} ekte ve indirme ba\u011flant\u0131s\u0131 olarak.` : 'Y\u00fcklenen PDF yok: e-postada dosya olmaz. \u00d6nce kitab\u0131n PDF\u2019ini y\u00fckleyin.'}</small>`) : ''}`;
   } else if (view === 'baski') {
     body = cur === 'baski' || ci > steps.indexOf('baski')
       ? `<p class="lead">Bask\u0131da${h.baski ? ` \u00b7 ${date(h.baski)}` : ''}. Kitap matbaadan \u00e7\u0131k\u0131nca kargoya verin.</p><a class="next" href="${href('kargo')}">Kargoya ver \u2192</a>`
@@ -931,7 +971,17 @@ async function digitalFiles(env, o, origin) {
     files.push({ url: `${origin}/api/onizleme/${o.id}/${f.file}?k=${k}`, filename: base.replace(/[\\/:*?"<>|]+/g, ' ').trim(), label: `${it.title}${part === 'kitap' ? '' : ' \u00b7 ' + PART_LABELS[part]}`, size: head.size });
   }
   if (!files.length) return null;
-  return { files, attach: files.reduce((s, f) => s + f.size, 0) <= MAX_ATTACH };
+  // the e-book of each book goes with its PDF (18.12)
+  for (const it of o.items) {
+    const e = ebookOf(o, it);
+    const head = e && await env.PHOTOS.head(`orders/${o.id}/onizleme/${e.file}`);
+    if (!head) continue;
+    const base = /\.epub$/i.test(e.name) ? e.name : `${it.title}.epub`;
+    files.push({ url: `${origin}/api/onizleme/${o.id}/${e.file}?k=${k}`, filename: base.replace(/[\\/:*?"<>|]+/g, ' ').trim(), label: `${it.title} \u00b7 E-kitap (EPUB)`, size: head.size, epub: true });
+  }
+  const epub = files.some(f => f.epub);
+  if (epub) for (const f of files) if (!f.epub) f.label += ' \u00b7 PDF';
+  return { files, epub, attach: files.reduce((s, f) => s + f.size, 0) <= MAX_ATTACH };
 }
 // the customer e-mail in the site's look (17.11): tables and inline styles only, as mail programs want them
 async function customerMail(env, o, stage, site, dl) {
@@ -956,11 +1006,13 @@ async function customerMail(env, o, stage, site, dl) {
       body: P('Onay\u0131n\u0131z i\u00e7in te\u015fekk\u00fcrler. Kitab\u0131n\u0131z bask\u0131da; 5 i\u015f g\u00fcn\u00fc i\u00e7inde kargoya verilecek.'), cta: 'Sipari\u015finizi takip edin' },
     kargo: { s: 'Kitab\u0131n\u0131z kargoda', t: 'Kitab\u0131n\u0131z yola \u00e7\u0131kt\u0131', pre: `${c.firm || 'Kargo'} \u00b7 takip numaras\u0131 ${c.no || ''}`,
       body: P('Masal\u0131n\u0131z kargoya verildi, yak\u0131nda kap\u0131n\u0131zda.') + box(`<div style="padding:12px 0;font:15px/1.5 ${SANS};color:#4a3a33">${esc(c.firm)}<br><span style="color:#8a7468">Takip numaras\u0131:</span> <b style="font:600 18px/1.3 ${SERIF};color:#6b1d2a;letter-spacing:.04em">${esc(c.no)}</b></div>`), cta: 'Sipari\u015finizi takip edin' },
-    teslim: dl ? { s: 'Dijital kitab\u0131n\u0131z haz\u0131r', t: 'Masal\u0131n\u0131z size ula\u015ft\u0131', pre: dl.attach ? 'Kitab\u0131n\u0131z\u0131n PDF dosyas\u0131 bu e-postan\u0131n ekinde.' : 'Kitab\u0131n\u0131z\u0131 bu e-postadaki ba\u011flant\u0131dan indirebilirsiniz.',
-      body: P(dl.attach ? `Dijital kitab\u0131n\u0131z haz\u0131r! PDF ${dl.files.length > 1 ? 'dosyalar\u0131' : 'dosyas\u0131'} bu e-postan\u0131n ekinde.` : 'Dijital kitab\u0131n\u0131z haz\u0131r! A\u015fa\u011f\u0131daki ba\u011flant\u0131dan indirebilirsiniz.')
+    teslim: dl ? { s: 'Dijital kitab\u0131n\u0131z haz\u0131r', t: 'Masal\u0131n\u0131z size ula\u015ft\u0131', pre: dl.attach ? (dl.epub ? 'Kitab\u0131n\u0131z\u0131n PDF ve e-kitap (EPUB) dosyalar\u0131 bu e-postan\u0131n ekinde.' : 'Kitab\u0131n\u0131z\u0131n PDF dosyas\u0131 bu e-postan\u0131n ekinde.') : 'Kitab\u0131n\u0131z\u0131 bu e-postadaki ba\u011flant\u0131dan indirebilirsiniz.',
+      body: P(dl.attach ? (dl.epub ? 'Dijital kitab\u0131n\u0131z haz\u0131r! PDF ve e-kitap (EPUB) dosyalar\u0131 bu e-postan\u0131n ekinde.' : `Dijital kitab\u0131n\u0131z haz\u0131r! PDF ${dl.files.length > 1 ? 'dosyalar\u0131' : 'dosyas\u0131'} bu e-postan\u0131n ekinde.`) : 'Dijital kitab\u0131n\u0131z haz\u0131r! A\u015fa\u011f\u0131daki ba\u011flant\u0131dan indirebilirsiniz.')
         + (dl.files.length > 1 ? box(dl.files.map(f => `<div style="padding:10px 0;font:15px/1.4 ${SANS};color:#4a3a33">${esc(f.label)} <a href="${f.url}" style="float:right;color:#6b1d2a;font-weight:600">\u0130ndir</a></div>`).join('')) : '')
-        + P('Telefonda, tablette ya da bilgisayarda a\u00e7abilirsiniz. Dilerseniz evde ya da bir fotokopi merkezinde renkli olarak yazd\u0131rabilirsiniz.')
-        + P(`Dosyay\u0131 telefonunuza ya da bilgisayar\u0131n\u0131za kaydetmenizi \u00f6neririz: indirme ba\u011flant\u0131s\u0131 ${PHOTO_DAYS} g\u00fcn a\u00e7\u0131k kal\u0131r, sonra foto\u011fraflar\u0131n\u0131zla birlikte sistemlerimizden silinir.`)
+        + (dl.epub
+          ? P('PDF dosyas\u0131n\u0131 telefonda, tablette ya da bilgisayarda a\u00e7abilir, dilerseniz evde ya da bir fotokopi merkezinde renkli olarak yazd\u0131rabilirsiniz.') + P('EPUB dosyas\u0131 telefon ve tabletteki kitap uygulamalar\u0131 i\u00e7in: iPhone ve iPad\u2019de Kitaplar (Apple Books), Android\u2019de Google Play Kitaplar. Dosyaya dokunun, uygulamada a\u00e7\u0131l\u0131r; sayfalar\u0131 parma\u011f\u0131n\u0131zla \u00e7evirerek okuyabilirsiniz, telefonu yan \u00e7evirince \u00e7ift sayfa g\u00f6r\u00fcn\u00fcr.')
+          : P('Telefonda, tablette ya da bilgisayarda a\u00e7abilirsiniz. Dilerseniz evde ya da bir fotokopi merkezinde renkli olarak yazd\u0131rabilirsiniz.'))
+        + P(`${dl.epub ? 'Dosyalar\u0131' : 'Dosyay\u0131'} telefonunuza ya da bilgisayar\u0131n\u0131za kaydetmenizi \u00f6neririz: indirme ${dl.epub ? 'ba\u011flant\u0131lar\u0131' : 'ba\u011flant\u0131s\u0131'} ${PHOTO_DAYS} g\u00fcn a\u00e7\u0131k kal\u0131r, sonra foto\u011fraflar\u0131n\u0131zla birlikte sistemlerimizden silinir.`)
         + P('Kitab\u0131 payla\u015fmak isterseniz Instagram\u2019da @masaliyatr hesab\u0131m\u0131z\u0131 etiketlemeniz bizi \u00e7ok mutlu eder. \u0130yi okumalar!'),
       cta: dl.files.length > 1 ? 'Sipari\u015finizi g\u00f6r\u00fcn' : 'Kitab\u0131n\u0131z\u0131 indirin', href: dl.files.length > 1 ? '' : dl.files[0].url } :
     { s: 'Masal\u0131n\u0131z size ula\u015ft\u0131', t: 'Masal\u0131n\u0131z size ula\u015ft\u0131', pre: '\u0130yi okumalar!',
@@ -1035,7 +1087,7 @@ async function removeUnpaid(env) {
         if (x.status !== 'odendi' && Date.parse(x.created) < limit) {
           await env.PHOTOS.delete(photos(dir).concat(obj.key));
         } else if (file === '/siparis.json' && x.items && !x.photosDeleted && x.history && (x.cancelled ? Date.parse(x.history.iptal) : x.stage === 'teslim' ? Date.parse(x.history.teslim) : Infinity) < Date.now() - PHOTO_DAYS * 864e5) {
-          await env.PHOTOS.delete(x.items.flatMap(it => photos(`items/${it.id}`)).concat(Object.values(x.previews || {}).flat().map(f => `${dir}/onizleme/${f.file}`)));
+          await env.PHOTOS.delete(x.items.flatMap(it => photos(`items/${it.id}`)).concat(Object.values(x.previews || {}).flat().map(f => `${dir}/onizleme/${f.file}`), Object.values(x.ebooks || {}).map(f => `${dir}/onizleme/${f.file}`)));
           x.photosDeleted = new Date().toISOString();
           await putJson(env, obj.key, x);
         }
